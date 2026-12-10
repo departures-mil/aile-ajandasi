@@ -711,7 +711,7 @@
   'use strict';
   var FC = g.FC = g.FC || {};
   var OWNER = 'departures-mil';
-  var cfg = {}, timer = null, subs = [], running = false;
+  var cfg = {}, timer = null, subs = [], running = false, checking = null;
   var state = { status: 'idle', current: '', plan: null, progress: null, mode: null, error: null, checkedAt: null };
 
   /* ---------- saf yardımcılar (test edilir) ---------- */
@@ -802,23 +802,28 @@
   /** Denetle. {silent:true} arka plan denetimi: hata kullanıcıya gösterilmez. */
   async function check(o) {
     o = o || {};
-    if (running || state.status === 'checking' || state.status === 'queued' || state.status === 'ready') return state.plan;
+    if (running || state.status === 'queued' || state.status === 'ready' || state.status === 'restarting') return state.plan;
+    if (checking) {
+      if (!o.silent) set({ status: 'checking', error: null });
+      return checking;
+    }
     if (!cfg.repo && !cfg.manifestUrl) return null;
-    if (!online()) { if (!o.silent) set({ error: 'OFFLINE' }); return state.plan; }
+    if (!online()) { if (!o.silent) set({ status: 'error', error: 'OFFLINE' }); return null; }
     var prev = state.status;
-    if (!o.silent) set({ status: 'checking', error: null });
-    try {
-      var man = await loadManifest(), op = opts();
-      var p = man ? plan(man, op) : null;
+    var pending = loadManifest().then(function (man) {
+      var op = opts(), p = man ? plan(man, op) : null;
       if (p && FC.storage) FC.storage.set('whatsnew.pending', { version: p.version, notes: p.notes });
-      var bgOk = p && canBackground();
+      var bgOk = p && !o.foreground && canBackground();
       set({ status: p ? (bgOk ? 'queued' : 'available') : 'none', plan: p, current: op.version, checkedAt: new Date().toISOString(), error: null });
-      if (bgOk) setTimeout(function () { background(p); }, 0);
+      if (bgOk) setTimeout(function () { if (state.status === 'queued' && state.plan === p) background(p); }, 0);
       return p;
-    } catch (e) {
-      set({ status: o.silent ? (prev === 'checking' ? 'idle' : prev) : 'error', error: e.code || e.message || 'ERR' });
+    }).catch(function (e) {
+      set({ status: state.status === 'checking' ? 'error' : prev, error: e.code || e.message || 'ERR' });
       return null;
-    } finally { if (state.status === 'checking') set({ status: 'idle' }); }
+    }).finally(function () { checking = null; });
+    checking = pending;
+    if (!o.silent) set({ status: 'checking', error: null });
+    return pending;
   }
 
   async function fetchVerified(item, mode) {
@@ -856,14 +861,14 @@
   }
   /** Tek tuş: her şeyi yapar. Yama yolunda herhangi bir hata → tam dosya. Hazırlanmış güncelleme varsa hemen kurar. */
   async function run() {
-    if (running) return;
+    if (running || state.status === 'restarting') return;
     var h = host();
     if (state.status === 'ready' && h.update && h.update.applyStaged) {
       try { set({ status: 'restarting' }); await h.update.applyStaged(); return 'staged'; }
       catch (e) { set({ status: 'available' }); }
     }
-    var p = state.plan || (await check());
-    if (!p) return;
+    var p = await check({ foreground: true });
+    if (!p || running || state.status === 'restarting') return;
     if (state.status === 'ready') return run();
     if (!h.can || !h.can.update) {
       set({ status: 'available' });
@@ -2318,7 +2323,7 @@
         if (bgBusy) float.hidden = true;
         else if (s === 'ready' && p) {
           float.hidden = false; pbox.busy(T('fc.update.ready', { v: p.version })); pbox.el.querySelector('.update-bar').hidden = true;
-          floatBtns.appendChild(el('button.btn.small.primary', { type: 'button', html: icon('download') + ui.esc(T('fc.update.now')), onclick: function () { FC.updater.run().catch(function () {}); } }));
+          floatBtns.appendChild(el('button.btn.small.primary', { type: 'button', html: icon('download') + ui.esc(T('fc.update.now')), onclick: updateNow }));
           if (!readyShown) { readyShown = true; clearTimeout(hideT); hideT = setTimeout(function () { showResult = false; readyHidden = true; drawUpdate(); }, 10000); }
           if (readyHidden && !showResult) float.hidden = true;
         } else if (busy(s)) {
@@ -2337,18 +2342,20 @@
             pbox.busy(T('fc.update.avail', { v: p.version }));
             pbox.el.querySelector('.update-bar').hidden = true;
             pbox.el.querySelector('.update-detail').textContent = T('fc.update.press') + ' · ' + FC.progress.mb(p.size) + (p.mode === 'patch' ? ' · ' + T('fc.update.patchMode') : '');
-            floatBtns.appendChild(el('button.btn.small.primary', { type: 'button', html: icon('download') + ui.esc(T('fc.update')), onclick: function () { FC.updater.run().catch(function () {}); } }));
+            floatBtns.appendChild(el('button.btn.small.primary', { type: 'button', html: icon('download') + ui.esc(T('fc.update')), onclick: updateNow }));
           } else if (s === 'none') { pbox.busy(T('fc.update.none', { v: us.current })); pbox.el.querySelector('.update-bar').hidden = true; }
-          else if (s === 'error' || us.error) { pbox.busy(FC.updater.errorText(us.error)); pbox.el.querySelector('.update-bar').hidden = true; floatBtns.appendChild(el('button.btn.small', { type: 'button', text: T('fc.retry'), onclick: function () { FC.updater.check(); } })); }
+          else if (s === 'error' || us.error) { pbox.busy(FC.updater.errorText(us.error)); pbox.el.querySelector('.update-bar').hidden = true; floatBtns.appendChild(el('button.btn.small', { type: 'button', text: T('fc.retry'), onclick: updateNow })); }
           if (s !== 'checking' && s !== 'available') { clearTimeout(hideT); hideT = setTimeout(function () { showResult = false; float.hidden = true; }, 5000); }
         } else float.hidden = true;
         var bb = pbox.el.querySelector('.update-bar'); if (bb && (busy(s) || s === 'checking')) bb.hidden = false;
       }
-      ub.addEventListener('click', function () {
-        if (us.status === 'available' || us.status === 'ready') { showResult = false; FC.updater.run().catch(function () { showResult = true; drawUpdate(); }); }
-        else if (us.bg) { showResult = true; drawUpdate(); }   // arka plandaki indirmenin ilerlemesini göster
-        else { showResult = true; FC.updater.check(); drawUpdate(); }
-      });
+      function updateNow() {
+        clearTimeout(hideT);
+        showResult = true;
+        if (!us.bg) FC.updater.run().catch(function () { showResult = true; drawUpdate(); });
+        drawUpdate();
+      }
+      ub.addEventListener('click', updateNow);
       g.document.addEventListener('mousedown', function (e) { if (showResult && !wrap.contains(e.target)) { showResult = false; drawUpdate(); } });
       FC.updater.subscribe(function (s) { us = s; drawUpdate(); });
       redraws.push(drawUpdate);

@@ -55,6 +55,33 @@ test('gömülü ortak çekirdek: sürüm kaydı ve modüller', () => {
   assert.strictEqual(FC.updater.plan(man, Object.assign({ channel: 'win-app' }, o, { version: '5.8.0' })), null);
 });
 
+test('Güncelle: devam eden denetimi bekler ve tek indirme başlatır', async () => {
+  const ctx = { URL, TextDecoder, crypto: crypto.webcrypto, setTimeout, clearInterval };
+  vm.runInNewContext(R('www/cekirdek/fc-core.js'), ctx);
+  const updater = ctx.FC.updater;
+  const apk = { file: 'Ajandam-5.9.4-android.apk', size: 20, sha256: 'a'.repeat(64) };
+  let releaseManifest, manifestRequests = 0, downloads = 0;
+  ctx.FC.host = { can: { update: true }, update: { channel: 'android', async run(plan) {
+    downloads++;
+    assert.match(plan.url, /\/v5\.9\.4\/Ajandam-5\.9\.4-android\.apk$/);
+    return 'full';
+  } } };
+  updater.start({ repo: 'aile-ajandasi', version: '5.9.3', autoCheck: false, fetch: () => {
+    manifestRequests++;
+    return new Promise(resolve => { releaseManifest = resolve; });
+  } });
+  const background = updater.check({ silent: true });
+  const firstClick = updater.run();
+  const secondClick = updater.run();
+  assert.strictEqual(updater.state().status, 'checking');
+  assert.strictEqual(manifestRequests, 1);
+  assert.strictEqual(downloads, 0);
+  releaseManifest({ ok: true, json: async () => ({ schema: 1, version: '5.9.4', assets: { android: apk } }) });
+  await Promise.all([background, firstClick, secondClick]);
+  assert.strictEqual(downloads, 1);
+  assert.strictEqual(updater.state().status, 'done');
+});
+
 test('FCD1 yama uygulayıcı (Electron) — FORMAT.md test vektörü', () => {
   const { applyFcd1 } = require('../desktop/cekirdek/electron/fcd1.js');
   const zlib = require('zlib');
