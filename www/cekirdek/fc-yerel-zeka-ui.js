@@ -34,6 +34,11 @@
       dl: 'جارٍ التنزيل', unpack: 'جارٍ التثبيت…', done: 'اكتمل', err: 'خطأ', left: 'المتبقي', speed: 'السرعة', eta: 'الوقت', unsupported: 'الذكاء الاصطناعي دون اتصال غير متوفر في هذا الإصدار.',
       confirmRemove: 'هل تريد إزالة هذه الحزمة؟ يمكن تنزيلها مرة أخرى لاحقًا.', auto: 'تنزيل جميع الحزم الناقصة وفحصها وإصلاحها تلقائيًا في الخلفية عند توفر الإنترنت، مع إشعار عند الانتهاء', loc: 'مجلد الحزم (مشترك بين جميع البرامج، لا يُخزَّن مرتين)', wait: 'برنامج آخر ينزّل الحزم؛ سيُنزَّل الباقي عند انتهائه…', move: 'جارٍ نقل حزمة مُنزَّلة سابقًا إلى المجلد المشترك (دون إعادة تنزيل)…', u: ['س', 'د', 'ث', 'م.ب/ث'] },
   };
+  const PHONE = {
+    tr: { intro: 'Çevrimdışı modeller bu telefondaki uygulamalar için bir kez kurulur.', permission: 'Ortak depoya erişim ver', ocr: 'PaddleOCR PP-OCRv5 mobil ve Tesseract. Türkçe, İngilizce ve Arapça.', mt: 'NLLB-200 (8 bit). Türkçe, İngilizce ve Arapça.' },
+    en: { intro: 'Offline models are installed once for the apps on this phone.', permission: 'Grant shared storage access', ocr: 'PaddleOCR PP-OCRv5 mobile and Tesseract. Turkish, English and Arabic.', mt: 'NLLB-200 (8-bit). Turkish, English and Arabic.' },
+    ar: { intro: 'تُثبّت نماذج العمل دون اتصال مرة واحدة لتطبيقات هذا الهاتف.', permission: 'السماح بالوصول إلى التخزين المشترك', ocr: 'PaddleOCR PP-OCRv5 للأجهزة المحمولة وTesseract. التركية والإنجليزية والعربية.', mt: 'NLLB-200 ‏(8 بت). التركية والإنجليزية والعربية.' },
+  };
   const langOf = (o) => { const l = (o && o.lang) || document.documentElement.lang || 'tr'; return L[l.slice(0, 2)] ? l.slice(0, 2) : 'tr'; };
   const mb = (b) => b == null ? '—' : b >= 1073741824 ? (b / 1073741824).toFixed(2) + ' GB' : (b / 1048576).toFixed(0) + ' MB';
   const fmtEta = (s, u) => s == null ? '—' : s >= 3600 ? Math.floor(s / 3600) + ' ' + u[0] + ' ' + Math.round(s % 3600 / 60) + ' ' + u[1] : s >= 60 ? Math.floor(s / 60) + ' ' + u[1] + ' ' + (s % 60) + ' ' + u[2] : s + ' ' + u[2];
@@ -77,7 +82,7 @@
       return r;
     },
     card(o) {
-      const t = L[langOf(o)], el = document.createElement('div');
+      const lang = langOf(o), t = L[lang], phone = B() && B().telefon ? PHONE[lang] : null, el = document.createElement('div');
       el.className = 'fcyz-card'; el.dir = langOf(o) === 'ar' ? 'rtl' : 'ltr';
       el.innerHTML = `<style>.fcyz-card{display:flex;flex-direction:column;gap:10px}.fcyz-card .fcyz-p{opacity:.8;font-size:.92em;line-height:1.45}
         .fcyz-row{border:1px solid var(--fc-border,rgba(127,127,127,.3));border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
@@ -85,23 +90,30 @@
         .fcyz-badge.ok{background:rgba(34,160,90,.18);color:#1d8a4e}.fcyz-card button{cursor:pointer;padding:5px 12px;border-radius:8px;border:1px solid var(--fc-border,rgba(127,127,127,.4));background:var(--fc-accent,#0b6bcb);color:#fff;font:inherit}
         .fcyz-card button:disabled{opacity:.45;cursor:default}.fcyz-card button.sec{background:transparent;color:inherit}.fcyz-bar{height:8px;border-radius:99px;background:rgba(127,127,127,.18);overflow:hidden}.fcyz-bar i{display:block;height:100%;width:0;background:var(--fc-accent,#0b6bcb);transition:width .25s}
         .fcyz-info{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.85em;opacity:.85;font-variant-numeric:tabular-nums}.fcyz-opt{display:flex;gap:8px;align-items:center;font-size:.92em}</style>
-        <div class="fcyz-p">${t.intro}</div><div class="fcyz-rows"></div><div class="fcyz-prog" hidden><div class="fcyz-bar"><i></i></div><div class="fcyz-info"></div></div>
+        <div class="fcyz-p">${phone ? phone.intro : t.intro}</div><div class="fcyz-rows"></div><div class="fcyz-prog" hidden><div class="fcyz-bar"><i></i></div><div class="fcyz-info"></div></div>
         <label class="fcyz-opt"><input type="checkbox" data-o="otomatik"> ${t.auto}</label><div class="fcyz-p fcyz-loc" dir="ltr"></div><label class="fcyz-opt"><input type="checkbox" data-o="gpu"> ${t.gpu}</label><label class="fcyz-opt"><input type="checkbox" data-o="ollama"> ${t.ollama}</label>`;
       const rows = el.querySelector('.fcyz-rows'), prog = el.querySelector('.fcyz-prog'), bar = prog.querySelector('i'), info = prog.querySelector('.fcyz-info');
       if (!B()) { rows.innerHTML = `<div class="fcyz-p">${t.unsupported}</div>`; el.querySelectorAll('.fcyz-opt').forEach((x) => x.remove()); return el; }
       let st = null;
       const render = () => {
         rows.innerHTML = '';
+        if (st.sharedPermission && window.FCYZ_DEPO_IZIN) {
+          const permission = document.createElement('button');
+          permission.textContent = phone.permission;
+          permission.onclick = window.FCYZ_DEPO_IZIN;
+          rows.appendChild(permission);
+        }
         for (const k of ((o && o.packs) || ['ocr', 'llm', 'mt'])) {
           if (!st.packs[k]) continue;
           const p = st.packs[k], rt = st.packs.runtime, inst = p.installed && rt.installed, r = document.createElement('div'); r.className = 'fcyz-row';
           const extra = rt.installed ? 0 : (rt.bytes || 0);
-          r.innerHTML = `<div class="fcyz-h"><b>${t[k]}</b><span class="fcyz-badge ${inst ? 'ok' : ''}">${inst ? '✓ ' + t.ready : t.notInstalled}</span><span class="fcyz-badge">${t.size}: ${p.bytes == null ? '—' : mb(p.bytes + (inst ? 0 : extra))}</span></div><div class="fcyz-p">${t[k + 'D']}${k === 'llm' ? (p.variant === 'llm-12b' ? '12B' : '4B') + ' · RAM ' + (st.ramGB || '?') + ' GB' : ''}</div>`;
+          r.innerHTML = `<div class="fcyz-h"><b>${t[k]}</b><span class="fcyz-badge ${inst ? 'ok' : ''}">${inst ? '✓ ' + t.ready : t.notInstalled}</span><span class="fcyz-badge">${t.size}: ${p.bytes == null ? '—' : mb(p.bytes + (inst ? 0 : extra))}</span></div><div class="fcyz-p">${phone && phone[k] ? phone[k] : t[k + 'D']}${k === 'llm' ? (p.variant === 'llm-12b' ? '12B' : '4B') + ' · RAM ' + (st.ramGB || '?') + ' GB' : ''}</div>`;
           const h = r.querySelector('.fcyz-h'), btn = document.createElement('button');
           if (inst) { btn.className = 'sec'; btn.textContent = t.remove; btn.onclick = async () => { if (!confirm(t.confirmRemove)) return; st = await B().sil(k); render(); }; }
           else if (st.busy) { btn.className = 'sec'; btn.textContent = t.cancel; btn.onclick = () => B().iptal(); }
           else { btn.textContent = t.install; btn.disabled = !st.supported; btn.onclick = async () => { prog.hidden = false; try { await B().kur([k]); } catch (e) { info.textContent = t.err + ': ' + e.message; } st = await B().durum(); render(); }; }
-          h.appendChild(btn); rows.appendChild(r);
+          if (!inst || !st.sharedStorage) h.appendChild(btn);
+          rows.appendChild(r);
         }
         const loc = el.querySelector('.fcyz-loc'); if (loc) loc.textContent = st.kok ? t.loc + ': ' + st.kok : '';
         if (st.platform === 'web') el.querySelectorAll('.fcyz-opt').forEach((x) => x.remove());
@@ -119,7 +131,9 @@
         else if (d.phase === 'bitti') { bar.style.width = '100%'; info.textContent = '✓ ' + t.done; stCache = null; B().durum().then((s) => { st = s; render(); }); }
         else if (d.phase === 'hata') info.textContent = t.err + ': ' + d.error;
       });
-      const obs = new MutationObserver(() => { if (!el.isConnected) { off(); obs.disconnect(); } });
+      const refresh = () => { if (!document.hidden) B().durum().then((s) => { st = s; stCache = null; render(); }).catch(() => {}); };
+      if (phone) document.addEventListener('visibilitychange', refresh);
+      const obs = new MutationObserver(() => { if (!el.isConnected) { off(); document.removeEventListener('visibilitychange', refresh); obs.disconnect(); } });
       setTimeout(() => { if (el.parentNode) obs.observe(document.body, { childList: true, subtree: true }); }, 0);
       B().durum().then((s) => { st = s; render(); if (s.busy || s.ortakIlerleme) prog.hidden = false; if (s.ortakIlerleme) info.textContent = t.other + '…'; });
       return el;
