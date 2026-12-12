@@ -1,23 +1,44 @@
 # Ajandam — test → derleme (Windows: NSIS kurulum + app.asar · Android: imzalı APK) → GitHub Release (ortak çekirdek, delta yamalar).
-# Yayın: node tools/surum.js X.Y.Z, main'e birleştirin, Actions → release → "Run workflow" (main) ya da `git tag vX.Y.Z && git push --tags`.
-# Entegrasyon dallarında (ortak-cekirdek-*) yalnız test + derleme çalışır.
-# Android imzası için depo secret'ları: ANDROID_KEYSTORE_B64 (anahtar dosyasının base64'ü), ANDROID_KEYSTORE_PASS, ANDROID_KEY_ALIAS
-# (yoksa "ajandam"). Secret'lar yoksa Android kanalı atlanır (yalnız masaüstü yayınlanır) — değerler depoya ASLA yazılmaz.
+# main'e yeni sürüm geldiğinde iki kanalı birlikte yayımla. Etiket ve elle tetikleme de desteklenir.
+# Entegrasyon dallarında yalnız test ve derleme çalışır.
 name: release
 on:
   push:
     tags: ['v*']
-    branches: ['ortak-cekirdek-*']
+    branches: ['main', 'ortak-cekirdek-*']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: ajandam-release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.version.outputs.build }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Ana dalda yalnızca sürüm yükseldiğinde paketle
+        id: version
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            old=$(git show "$BEFORE:desktop/package.json" | jq -er .version)
+            new=$(jq -er .version desktop/package.json)
+            if dpkg --compare-versions "$new" le "$old"; then
+              echo 'build=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo 'build=true' >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
@@ -33,6 +54,7 @@ jobs:
 
   build-win:
     needs: test
+    if: needs.test.outputs.build == 'true'
     runs-on: windows-latest
     outputs:
       version: ${{ steps.ver.outputs.version }}
@@ -65,6 +87,7 @@ jobs:
 
   build-android:
     needs: test
+    if: needs.test.outputs.build == 'true'
     runs-on: ubuntu-latest
     outputs:
       files: ${{ steps.files.outputs.files }}
@@ -74,9 +97,11 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - name: İmzalı APK (secret varsa)
+      - name: APK imzala ve yayın sertifikasını doğrula
         id: apk
         env:
+          # v5.9.4 GitHub Release APK'sının doğrulanmış imzalayan sertifikası
+          AJANDAM_CERT_SHA256: 098efc4e483fbb0265b12cbc5c77c9921d365f3805568184346ca212ad8747c5
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           AJANDAM_KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           AJANDAM_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -84,13 +109,19 @@ jobs:
           set -euo pipefail
           mkdir -p release
           if [ -z "${KS_B64}" ] || [ -z "${AJANDAM_KS_PASS}" ]; then
-            echo "::warning::ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASS secret'ları yok: Android kanalı bu sürümde atlandı."
+            if [[ "$GITHUB_REF" != refs/heads/ortak-cekirdek-* ]]; then
+              echo "::error::Android imza bilgileri eksik. Yayın durduruldu."
+              exit 1
+            fi
             echo "built=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           [ -n "${AJANDAM_KEY_ALIAS}" ] || export AJANDAM_KEY_ALIAS=ajandam
-          echo "${KS_B64}" | base64 -d > "$RUNNER_TEMP/ajandam.keystore"
-          python3 tools/apk.py "$RUNNER_TEMP/ajandam.keystore" - release/Ajandam.apk
-          rm -f "$RUNNER_TEMP/ajandam.keystore"
+          umask 077
+          ks=$(mktemp "$RUNNER_TEMP/ajandam.XXXXXXXX")
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$KS_B64" | base64 --decode > "$ks"
+          unset KS_B64
+          python3 tools/apk.py "$ks" - release/Ajandam.apk
           sha256sum release/*.apk
           echo "built=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
@@ -112,7 +143,7 @@ jobs:
 
   release:
     needs: [test, build-win, build-android]
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
     permissions:
       contents: write
     uses: departures-mil/ortak-cekirdek/.github/workflows/reusable-release.yml@main

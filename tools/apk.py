@@ -104,7 +104,8 @@ def main():
         aligned = os.path.join(t, "a.apk")
         align(unsigned, aligned)
         run("javac", "-nowarn", "-cp", apksig, "-d", t, os.path.join(ROOT, "tools", "apk", "Imzala.java"))
-        print(run("java", "-cp", apksig + os.pathsep + t, "Imzala", ks, pw, os.environ.get("AJANDAM_KEY_ALIAS", "ajandam"), aligned, os.path.abspath(out)).strip())
+        print(run("java", "-cp", apksig + os.pathsep + t, "Imzala", ks, "-", os.environ.get("AJANDAM_KEY_ALIAS", "ajandam"),
+                  aligned, os.path.abspath(out), env=dict(os.environ, AJANDAM_KS_PASS=pw)).strip())
     print(f"APK: {out} (versionCode {vcode}, {vname}, {os.path.getsize(out) / 1e6:.1f} MB)")
 
 

@@ -13,8 +13,9 @@ import java.util.Collections;
 public class Imzala {
     public static void main(String[] a) throws Exception {
         KeyStore ks = KeyStore.getInstance("PKCS12");
-        try (FileInputStream in = new FileInputStream(a[0])) { ks.load(in, a[1].toCharArray()); }
-        PrivateKey key = (PrivateKey) ks.getKey(a[2], a[1].toCharArray());
+        char[] password = ("-".equals(a[1]) ? System.getenv("AJANDAM_KS_PASS") : a[1]).toCharArray();
+        try (FileInputStream in = new FileInputStream(a[0])) { ks.load(in, password); }
+        PrivateKey key = (PrivateKey) ks.getKey(a[2], password);
         X509Certificate cert = (X509Certificate) ks.getCertificate(a[2]);
         ApkSigner.SignerConfig sc = new ApkSigner.SignerConfig.Builder("ofis", key, Collections.singletonList(cert)).build();
         new ApkSigner.Builder(Collections.singletonList(sc))
@@ -26,6 +27,10 @@ public class Imzala {
         byte[] d = MessageDigest.getInstance("SHA-256").digest(r.getSignerCertificates().get(0).getEncoded());
         StringBuilder sb = new StringBuilder();
         for (byte b : d) sb.append(String.format("%02x", b));
+        String expected = System.getenv("AJANDAM_CERT_SHA256");
+        if (expected != null && (!expected.equalsIgnoreCase(sb.toString()) || r.getSignerCertificates().size() != 1)) {
+            throw new SecurityException("APK sertifikası önceki Ajandam sürümüyle eşleşmiyor.");
+        }
         System.out.println("imza doğrulandı (v1=" + r.isVerifiedUsingV1Scheme() + " v2=" + r.isVerifiedUsingV2Scheme() + " v3=" + r.isVerifiedUsingV3Scheme() + "), sertifika SHA-256 " + sb);
     }
 }

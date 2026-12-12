@@ -4,7 +4,9 @@
 - Sürüm tek: `desktop/package.json` → `node tools/surum.js X.Y.Z` (www/surum.js, package.json, Android versionName/versionCode = X*10000+Y*100+Z).
 - Güncelleme yalnız **GitHub Releases** (`latest.json` + delta yama, ortak çekirdek `FC.updater`): masaüstü `win-app` (app.asar) +
   `win-setup` (NSIS, kullanıcı başına, tek tık), telefon `android` (APK; yama = kurulu APK + FCD1 → yeni APK, `FcBridge.java`).
-  Yayın: main'de Actions → release → Run workflow (test → derleme → release). Testler geçmezse yayın olmaz.
+  Yeni sürüm numarası main dalına geldiğinde GitHub Actions testleri çalıştırır ve APK'yı kayıtlı anahtarla imzalar.
+  İmza bilgileri eksikse veya imzalayan sertifika v5.9.4 ile eşleşmezse her iki kanalın yayını durur.
+  Başarısız yayını aynı sürümle yeniden denemek için Actions → release → Run workflow kullanılabilir.
 - Masaüstü veri yeri: kurulu sürüm `%APPDATA%\Ajandam\data`. Eski taşınabilir sürüm `exe yanındaki data\`; kurulu sürüm ilk açılışta
   `%APPDATA%\Ajandam\eski-konum.json`'daki yerden veriyi KOPYALAR (orijinale dokunmaz) ya da Ayarlar → "Eski Ajandam klasöründen veri al".
 - Ortak arayüz `www/` (çekirdek `www/cekirdek/`, kabuk `www/kabuk.js`); `node tools/hazirla.js` → `desktop/www` + Android assets (depoda tutulmaz).
