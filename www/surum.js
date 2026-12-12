@@ -1,9 +1,9 @@
 /* OTOMATİK: node tools/surum.js (kaynak: desktop/package.json + release-notes.json). Elle düzenlemeyin. */
 window.APP_RELEASE = {
- "version": "5.9.4",
+ "version": "5.9.6",
  "notes": {
-  "tr": "Windows ve Android'de Güncelle düğmesine bir kez basınca yeni sürüm kontrol edilir ve varsa indirme hemen başlar.",
-  "en": "On Windows and Android, clicking Update once checks for a new version and starts downloading it when available.",
-  "ar": "على ويندوز وأندرويد، يتحقق زر التحديث بضغطة واحدة من توفر إصدار جديد ويبدأ تنزيله فور توفره."
+  "tr": "İnternet ve elektrik pencereleri ekranda sabit kalır. Arka plan kaymaz, küçük ekranlarda formun içi kaydırılabilir.",
+  "en": "Internet and electricity dialogs stay on screen. Only the form scrolls on small displays, keeping the page in place.",
+  "ar": "تبقى نوافذ الإنترنت والكهرباء ثابتة على الشاشة ويمكن تمرير النموذج على الشاشات الصغيرة دون تحريك الخلفية."
  }
 };

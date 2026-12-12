@@ -137,13 +137,27 @@ h4 { margin: 4px 0 10px; font-size: calc(16px * var(--font-scale)); }
 .kv { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .kv span { color: var(--muted); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.grid2 
-#modal { position: fixed; inset: 0; z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
+html.modal-open, body.modal-open { overflow: hidden; }
+#modal { position: fixed; inset: 0; z-index: 31; display: flex; align-items: flex-end; justify-content: center; }
 .mback { position: absolute; inset: 0; background: rgba(0,0,0,.4); }
-.mbox { position: relative; background: var(--card); width: 100%; max-width: 560px; max-height: 88vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 18px 16px 22px; }
+.mbox { position: relative; background: var(--card); width: 100%; max-width: 560px; max-height: 88vh; max-height: 88dvh; overflow-y: auto; overscroll-behavior: contain; border-radius: 18px 18px 0 0; padding: 18px 16px 22px; }
 .mbox h3 { margin: 0 0 8px; }
 .mtext { font-size: calc(17px * var(--font-scale)); margin: 6px 0 18px; }
 .mbtns { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+/* İnternet ve elektrik: dar ekranda tarih alanı formu genişletmesin. */
+#modal .payment-form { max-height: 96vh; max-height: 96dvh; padding-bottom: 0; overflow-wrap: anywhere; }
+.payment-form .two { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.payment-form .field, .payment-form input { min-width: 0; }
+.payment-form .mbtns { position: sticky; bottom: 0; background: var(--card); padding: 8px 0 max(10px, env(safe-area-inset-bottom)); }
+.payment-form .mbtns button { min-width: 0; }
+@media (max-height: 700px), (max-width: 420px) {
+  #modal .payment-form { padding: 12px 12px 0; }
+  #modal .payment-form .field, .payment-form p { margin: 6px 0; }
+  #modal .payment-form input { padding: 7px; min-height: 40px; }
+  .payment-form .mbtns { margin-top: 4px; }
+  .payment-form .ph-add, .payment-form .ph-item, .payment-form .ph-item img { width: 74px; height: 68px; }
+  .payment-form .ph-add { font-size: 20px; }
+}
 .mbtns .kindgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
 .kind { border: 1px solid var(--line); background: var(--bg); border-radius: 14px; padding: 18px 8px; font-weight: 700; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .kind span { font-size: calc(34px * var(--font-scale)); }

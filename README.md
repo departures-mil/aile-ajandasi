@@ -1,4 +1,4 @@
-# Ajandam (Aile Ajandası)
+# Ajandam
 
 ## 5.7.0 — ortak çekirdek (GÜNCEL DÜZEN; aşağıdaki eski notlardan önceliklidir)
 - Sürüm tek: `desktop/package.json` → `node tools/surum.js X.Y.Z` (www/surum.js, package.json, Android versionName/versionCode = X*10000+Y*100+Z).

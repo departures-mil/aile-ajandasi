@@ -1529,11 +1529,19 @@ function openModal(html, bind) {
   m.id = 'modal';
   m.innerHTML = `<div class="mback" data-act="mclose"></div><div class="mbox">${html}</div>`;
   document.body.appendChild(m);
+  document.documentElement.classList.add('modal-open');
   document.body.classList.add('modal-open');
   if (bind) bind(m.querySelector('.mbox'));
   fitAll(m);
 }
-function closeModal() { document.body.classList.remove('modal-open'); const m = $('#modal'); if (m) { m.remove(); return true; } return false; }
+function closeModal() {
+  document.documentElement.classList.remove('modal-open');
+  document.body.classList.remove('modal-open');
+  const m = $('#modal');
+  if (!m) return false;
+  m.remove();
+  return true;
+}
 
 function confirmBox(text, okLabel, onOk, danger) {
   openModal(`<p class="mtext">${esc(text)}</p><div class="mbtns"><button class="btn" data-act="mclose">${esc(t('cancel'))}</button><button class="btn ${danger ? 'danger' : 'primary'}" id="m-ok">${esc(okLabel)}</button></div>`,
@@ -1910,6 +1918,7 @@ function netPayDialog(id) {
     <p class="small" id="np-u"></p>
     <div class="mbtns"><button class="btn" data-act="mclose">${esc(t('cancel'))}</button><button class="btn primary" id="m-ok">✓ ${esc(t('net_pay'))}</button></div>`,
   root => {
+    root.classList.add('payment-form');
     const m = root.querySelector('#np-m'), a = root.querySelector('#np-a'), dt = root.querySelector('#np-d'), u = root.querySelector('#np-u');
     let amountTouched = false;
     const months = () => Math.max(1, Math.min(24, parseInt(m.value, 10) || 1));
@@ -2146,6 +2155,7 @@ function elecReadDialog(id, rid) {
     <p class="small" id="er-u"></p>
     <div class="mbtns"><button class="btn" data-act="mclose">${esc(t('cancel'))}</button><button class="btn primary" id="m-ok">✓ ${esc(t('save'))}</button></div>`,
   root => {
+    root.classList.add('payment-form');
     const v = root.querySelector('#er-v'), dt = root.querySelector('#er-d'), u = root.querySelector('#er-u');
     const upd = () => {
       const n = elecNum(v.value);
@@ -2173,7 +2183,7 @@ function elecReadDialog(id, rid) {
       if (del) del.onclick = ev => { ev.stopPropagation(); if (newPh) { N.deletePhotoLocal(newPh); newPh = ''; } ph = ''; drawPh(); };
     };
     drawPh();
-    setTimeout(() => v.focus(), 50);
+    if (isDesktop()) v.focus({ preventScroll: true });
     upd();
     root.querySelector('#m-ok').onclick = () => {
       const n = elecNum(v.value);

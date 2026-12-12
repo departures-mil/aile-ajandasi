@@ -1,8 +1,8 @@
 {
   "name": "aile-ajandasi-build",
   "private": true,
-  "version": "5.9.4",
-  "description": "Ajandam (Aile Ajandası) — derleme ve test. Uygulamanın kendi bildirimi desktop/package.json (name/productName DEĞİŞMEZ).",
+  "version": "5.9.6",
+  "description": "Ajandam — derleme ve test. Uygulamanın kendi bildirimi desktop/package.json (name/productName DEĞİŞMEZ).",
   "author": "departures-mil",
   "license": "UNLICENSED",
   "scripts": {
