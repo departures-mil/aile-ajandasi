@@ -1,5 +1,7 @@
 package com.ajandam.app;
 
+import com.departuresmil.ortak.FcPaketDeposu;
+
 import android.Manifest;
 import android.app.Activity;
 import android.content.ClipData;
@@ -71,6 +73,8 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setTextZoom(100);
         web.setBackgroundColor(Color.parseColor("#F4F5F2"));
+        FcPaketDeposu depot = new FcPaketDeposu(this);
+        web.addJavascriptInterface(depot, "FcPaketDeposu");
         web.addJavascriptInterface(new Bridge(), "Android");
         web.addJavascriptInterface(new FcBridge(this), "AndroidBridge");   // ortak çekirdek: Kapat, güncelleme, bildirim
         web.setWebChromeClient(new WebChromeClient() {
@@ -93,6 +97,8 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
+                WebResourceResponse shared = depot.intercept(req);
+                if (shared != null) return shared;
                 Uri u = req.getUrl();
                 if (!HOST.equals(u.getHost())) return FcBridge.ghProxy(req);   // GitHub Releases (latest.json, yama, APK)
                 return serve(u.getPath());
