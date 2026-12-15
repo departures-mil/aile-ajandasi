@@ -3,6 +3,10 @@
 const electron = require('electron');
 const { ipcRenderer } = electron;
 
+window.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !event.defaultPrevented) window.onBack?.();
+});
+
 // Ortak çekirdek preload'u (window.fcHost). Bu pencerede contextIsolation kapalı (window.Android köprüsü sayfayla aynı dünyada
 // çalışır); contextBridge o kipte kullanılamadığı için fc-preload'un açtığı nesne doğrudan window'a konur.
 try {

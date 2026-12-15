@@ -429,8 +429,6 @@ function createWindow() {
     if (input.type === 'keyDown' && input.key === 'F11') {
       e.preventDefault();
       win.setFullScreen(!win.isFullScreen());
-    } else if (input.type === 'keyDown' && input.key === 'Escape') {
-      win.webContents.executeJavaScript('window.onBack && window.onBack()').catch(() => {});
     }
   });
   win.on('focus', () => win.webContents.executeJavaScript('window.onResumeApp && window.onResumeApp()').catch(() => {}));
