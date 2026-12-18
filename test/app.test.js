@@ -164,14 +164,14 @@ test('index.html: başvurulan her dosya var, sıra doğru; Ayarlar\'da iletişim
 
 test('Görev sıralama: konu içi, kalıcı, tamamlanmışlar ayrı, eski tarih sırası korunur', () => {
   const app = R('www/app.js');
-  const source = app.slice(app.indexOf('function taskGroup'), app.indexOf('/* ---------- Güncelleme ----------'));
+  const source = app.slice(app.indexOf('function renderShop'), app.indexOf('/* ---------- Güncelleme ----------'));
   const ctx = vm.createContext({ console });
   vm.runInContext(`
-    const S = { docs: {}, dirty: {} }, ui = { taskCat: '', taskSort: null };
+    const S = { docs: {}, dirty: {} }, ui = { tab: 'tasks', taskCat: '', shopCat: '', taskSort: null };
     const docs = kind => Object.values(S.docs).filter(d => d.kind === kind);
     const lst = id => S.docs[id];
     const putDoc = d => { S.docs[d.id] = d; S.dirty[d.id] = 1; };
-    const listItems = () => docs('lst');
+    const listItems = () => docs('lst'); const isAdmin = () => false;
     const t = k => k, esc = s => String(s), docTitle = d => d.title;
     const lstName = d => d.name, catIcon = () => '', card = g => g.map(d => d.id).join(',');
     ${app.match(/function openFirst\(a, b\) \{[^\n]+\}/)[0]}
@@ -212,4 +212,58 @@ test('Görev sıralama: konu içi, kalıcı, tamamlanmışlar ayrı, eski tarih 
   assert.match(run("ui.taskSort = 'x'; renderTasks()"), /data-act="taskmove"/);
   assert.match(run("ui.taskSort = null; renderTasks()"), /data-act="tasksort"/);
   assert.doesNotMatch(run("renderTasks()"), /data-act="taskmove"/);
+  // Absolute insertion shifts the intervening tasks rather than swapping the ends.
+  assert.strictEqual(run("moveTaskTo('n', 2)"), true);
+  assert.strictEqual(run("order('x', false)"), 'c,n,b,a');
+  assert.strictEqual(run("moveTaskTo('n', 5)"), false, 'completed entries remain separate');
+  assert.strictEqual(run("moveTaskTo('n', 1.5)"), false);
+  assert.strictEqual(run("moveTaskTo('n', 2)"), false, 'same position is a no-op');
+  assert.strictEqual(run("moveTaskTo('c', 4)"), true);
+  assert.strictEqual(run("order('x', false)"), 'n,b,a,c');
+  // Shopping ranks must stay independent from task ranks even for identical category IDs.
+  run(`
+    for (let i=1;i<=4;i++) S.docs['s'+i] = {id:'s'+i,kind:'shop',cat:'x',title:'Shop '+i,ua:10-i,done:false};
+    S.docs.s5 = {id:'s5',kind:'shop',cat:'x',title:'Bought',ua:0,done:true};
+    S.docs.s6 = {id:'s6',kind:'shop',cat:'y',title:'Other',ua:1,done:false};
+    S.docs.s7 = {id:'s7',kind:'shop',title:'No category',ua:1,done:false};
+  `);
+  assert.strictEqual(run("categoryOrder(S.docs.s1).map(d=>d.id).join(',')"), 's1,s2,s3,s4,s5');
+  assert.strictEqual(run("moveTaskTo('s4', 2)"), true);
+  assert.strictEqual(run("categoryOrder(S.docs.s1).map(d=>d.id).join(',')"), 's1,s4,s2,s3,s5');
+  assert.strictEqual(run("moveTaskTo('s4', 5)"), false);
+  assert.strictEqual(run("moveTask('s4', 1)"), true);
+  assert.strictEqual(run("categoryOrder(S.docs.s1).map(d=>d.id).join(',')"), 's1,s2,s4,s3,s5');
+  assert.strictEqual(run("order('x', false)"), 'n,b,a,c');
+  assert.strictEqual(run("categoryOrder(S.docs.s6).map(d=>d.id).join(',')"), 's6');
+  assert.strictEqual(run("S.docs.s6.taskOrder"), undefined);
+  assert.strictEqual(run("S.docs.s7.taskOrder"), undefined);
+  assert.match(run("ui.tab = 'shop'; ui.shopCat = 'x'; ui.taskSort = 'x'; renderShop()"), /data-act="taskposition"/);
+  assert.doesNotMatch(run("ui.taskSort = null; renderShop()"), /data-act="taskposition"/);
+
+});
+
+test('Uzun basış: kısa dokunma ve kaydırma korunur, uzun basış tek sıra penceresi açar', () => {
+  const app = R('www/app.js');
+  const start = app.indexOf('(function orderLongPress()');
+  const source = app.slice(start, app.indexOf('/* ================= Events ================= */', start));
+  const events = {}, pending = new Map(), shown = [];
+  let seq = 0;
+  const row = { dataset: {orderId: 'a'}, isConnected: true };
+  const target = { closest: s => s === '[data-order-id]' ? row : null };
+  const button = { closest: s => s.startsWith('button,') ? button : row };
+  const ctx = { Math, document: { addEventListener: (name, f) => {events[name] = f;} },
+    $: () => null, S: {docs:{a:{id:'a',kind:'task'}}}, orderable: d => !!d,
+    orderPosition: () => ({min:1,max:4}), orderPositionDialog: id => shown.push(id),
+    setTimeout: f => { pending.set(++seq, f); return seq; }, clearTimeout: id => pending.delete(id) };
+  vm.runInNewContext(source,ctx);
+  const event = (extra={}) => Object.assign({target, button:0, pointerId:1, clientX:5, clientY:5, isPrimary:true, preventDefault(){this.prevented=true;}, stopImmediatePropagation(){this.stopped=true;}},extra);
+  const fire = () => { const callbacks = [...pending.values()]; pending.clear(); callbacks.forEach(f=>f()); };
+  events.pointerdown(event()); events.pointerup(event()); fire(); assert.deepStrictEqual(shown, []);
+  events.pointerdown(event()); events.pointermove(event({clientY:100})); fire(); assert.deepStrictEqual(shown, []);
+  events.pointerdown(event({target:button})); fire(); assert.deepStrictEqual(shown, []);
+  events.pointerdown(event()); fire(); assert.deepStrictEqual(shown,['a']);
+  events.pointerup(event()); const click = event(); events.click(click); assert.ok(click.prevented && click.stopped);
+  const nextClick = event(); events.click(nextClick); assert.ok(!nextClick.prevented);
+  events.pointerdown(event()); events.pointercancel(event()); fire(); assert.deepStrictEqual(shown,['a']);
+  events.pointerdown(event()); events.contextmenu(event({pointerType:'touch'})); fire(); assert.deepStrictEqual(shown,['a','a']);
 });

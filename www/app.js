@@ -616,7 +616,7 @@ function itemRow(d, opts = {}) {
   const overdue = d.when && d.when < Date.now() && !d.done;
   const bell = d.al && d.al.t && d.al.t.some(x => x > Date.now()) ? '<span class="bell">🔔</span>' : '';
   const trash = isAdmin() && isFinished(d) ? `<button class="trash" data-trash="${d.id}" aria-label="${esc(t('delete'))}">🗑</button>` : '';
-  return `<div class="row ${d.done ? 'done' : ''} ${overdue ? 'overdue' : ''}" data-open="${d.id}">
+  return `<div class="row ${d.done ? 'done' : ''} ${overdue ? 'overdue' : ''}" data-open="${d.id}"${opts.reorder ? ` data-order-id="${esc(d.id)}" tabindex="0"` : ''}>
     <button class="check ${d.done ? 'on' : ''}" data-toggle="${d.id}" aria-label="${esc(t('done'))}">${d.done ? '✓' : ''}</button>
     <div class="rtext">
       <div class="rtitle"><span class="ricon">${icon}</span> <span class="rname">${esc(docTitle(d))}</span>${d.qty ? ` <span class="qty">× ${esc(tx(d.qty))}</span>` : ''} ${bell}</div>
@@ -765,8 +765,7 @@ function renderShop() {
     const g = groups[k];
     if (!g || !g.length) return;
     const c = lst(k);
-    g.sort((a, b) => (a.done - b.done) || (b.ua - a.ua));
-    html += `<h3 class="day">${catIcon(c)} ${esc(lstName(c) || t('no_cat'))} <span class="muted">${g.filter(d => !d.done).length}</span></h3>${card(g)}`;
+    html += orderCategoryCard(g, k, catIcon(c), lstName(c) || t('no_cat'), 'shop');
   });
   if (!visible.length) html += `<p class="muted center">${esc(t('all_bought'))}</p>`;
   const doneCount = all.filter(d => d.done).length;
@@ -776,33 +775,78 @@ function renderShop() {
   return html;
 }
 
-// Keep the old date order until the user moves something. Ranked tasks keep their
-// positions on save/sync; unranked (new) tasks follow them within the same status.
-function taskGroup(d) { return d.tcat && lst(d.tcat) ? d.tcat : ''; }
+// Keep the previous default order until a manual move. Reuse taskOrder for
+// both kinds; ranks are scoped to a list kind, category and completion status.
+function taskGroup(d) { return d.kind === 'shop' ? (d.cat || '') : (d.tcat && lst(d.tcat) ? d.tcat : ''); }
 function taskRank(d) { return Number.isSafeInteger(d.taskOrder) && d.taskOrder >= 0 ? d.taskOrder : Infinity; }
 function taskCompare(a, b) {
-  return Number(!!a.done) - Number(!!b.done) || (taskRank(a) - taskRank(b)) || openFirst(a, b);
+  return Number(!!a.done) - Number(!!b.done) || (taskRank(a) - taskRank(b)) ||
+    (a.kind === 'shop' ? (b.ua || 0) - (a.ua || 0) : openFirst(a, b));
 }
-function moveTask(id, delta) {
+function orderable(d) { return !!d && (d.kind === 'task' || d.kind === 'shop'); }
+function categoryOrder(d) {
+  return docs(d.kind).filter(x => taskGroup(x) === taskGroup(d)).sort(taskCompare);
+}
+function orderPosition(d) {
+  const all = categoryOrder(d);
+  const openCount = all.filter(x => !x.done).length;
+  return { all, index: all.findIndex(x => x.id === d.id), min: d.done ? openCount + 1 : 1, max: d.done ? all.length : openCount };
+}
+function moveTaskTo(id, position) {
   const d = S.docs[id];
-  if (!d || d.kind !== 'task' || (delta !== -1 && delta !== 1)) return false;
-  const g = docs('task').filter(x => taskGroup(x) === taskGroup(d) && !!x.done === !!d.done).sort(taskCompare);
-  const i = g.findIndex(x => x.id === id), j = i + delta;
-  if (i < 0 || j < 0 || j >= g.length) return false;
-  [g[i], g[j]] = [g[j], g[i]];
+  if (!orderable(d) || !Number.isSafeInteger(position)) return false;
+  const { all, index, min, max } = orderPosition(d);
+  if (index < 0 || position < min || position > max || position === index + 1) return false;
+  // Remove and insert, not swap: all intervening entries shift by one place.
+  const g = all.slice(min - 1, max);
+  const [moved] = g.splice(index - min + 1, 1);
+  g.splice(position - min, 0, moved);
   g.forEach((x, order) => {
     if (x.taskOrder !== order) putDoc(Object.assign({}, x, { taskOrder: order }));
   });
   return true;
 }
-
+function moveTask(id, delta) {
+  const d = S.docs[id];
+  if (!orderable(d) || (delta !== -1 && delta !== 1)) return false;
+  return moveTaskTo(id, orderPosition(d).index + 1 + delta);
+}
 function taskSortCard(g) {
   return `<div class="card task-sort-card">${g.map((d, i) => {
     const up = i > 0 && !!g[i - 1].done === !!d.done;
     const down = i + 1 < g.length && !!g[i + 1].done === !!d.done;
     const button = (delta, enabled, key, icon) => `<button type="button" class="btn task-move" data-act="taskmove" data-id="${esc(d.id)}" data-delta="${delta}" aria-label="${esc(t(key) + ': ' + docTitle(d))}" title="${esc(t(key))}" ${enabled ? '' : 'disabled'}>${icon}</button>`;
-    return `<div class="row static ${d.done ? 'done' : ''}"><div class="rtext"><div class="rtitle"><span class="rname">${esc(docTitle(d))}</span></div></div><div class="task-moves">${button(-1, up, 'task_move_up', '↑')}${button(1, down, 'task_move_down', '↓')}</div></div>`;
+    return `<div class="row static ${d.done ? 'done' : ''}" data-order-id="${esc(d.id)}"><div class="rtext"><div class="rtitle"><span class="rname">${esc(docTitle(d))}</span></div></div><div class="task-moves"><button type="button" class="btn task-position" data-act="taskposition" data-id="${esc(d.id)}" aria-label="${esc(t('task_position') + ': ' + docTitle(d))}">${i + 1}</button>${button(-1, up, 'task_move_up', '↑')}${button(1, down, 'task_move_down', '↓')}</div></div>`;
   }).join('')}</div>`;
+}
+function orderCategoryCard(g, k, icon, name, kind) {
+  const sorting = ui.taskSort === k && (kind === 'task' ? ui.tab === 'tasks' : ui.tab === 'shop');
+  const canSort = g.filter(d => !d.done).length > 1 || g.filter(d => d.done).length > 1;
+  g.sort(taskCompare);
+  return `<div class="task-group-head"><h3 class="day">${icon} ${esc(name)} <span class="muted">${g.filter(d => !d.done).length}</span></h3>${canSort || sorting ? `<button type="button" class="btn small ${sorting ? 'primary' : ''}" data-act="tasksort" data-group="${esc(k)}" aria-pressed="${sorting}">${sorting ? '✓ ' + esc(t('task_sort_done')) : '↕ ' + esc(t('task_sort'))}</button>` : ''}</div>${sorting ? taskSortCard(g) : card(g, { reorder: true })}`;
+}
+function orderPositionDialog(id) {
+  const d = S.docs[id];
+  if (!orderable(d)) return;
+  const { index, min, max } = orderPosition(d);
+  if (index < 0 || min >= max) return;
+  openModal(`<form class="order-popup"><h3>${esc(t('task_position'))}</h3><p class="order-item-name">${esc(docTitle(d))}</p><label class="field"><span>${esc(t('task_position_range', {min, max}))}</span><input id="order-position" type="number" inputmode="numeric" min="${min}" max="${max}" step="1" value="${index + 1}" required></label><div class="mbtns"><button type="button" class="btn" data-act="mclose">${esc(t('cancel'))}</button><button type="submit" class="btn primary">${esc(t('task_position_move'))}</button></div></form>`, root => {
+    root.parentElement.classList.add('order-modal');
+    const form = root.querySelector('form'), input = root.querySelector('input');
+    form.onsubmit = e => {
+      e.preventDefault();
+      const current = S.docs[id];
+      if (!orderable(current)) { closeModal(); return; }
+      const pos = Number(input.value), range = orderPosition(current);
+      if (!input.value || !Number.isSafeInteger(pos) || pos < range.min || pos > range.max) {
+        N.toast(t('task_position_range', {min: range.min, max: range.max})); return;
+      }
+      moveTaskTo(id, pos);
+      closeModal();
+      render();
+    };
+    input.focus(); try { input.select(); } catch (_) {}
+  });
 }
 
 function renderTasks() {
@@ -821,10 +865,7 @@ function renderTasks() {
     const g = groups[k];
     if (!g || !g.length) return;
     const c = lst(k);
-    const sorting = ui.taskSort === k;
-    const canSort = g.filter(d => !d.done).length > 1 || g.filter(d => d.done).length > 1;
-    g.sort(taskCompare);
-    html += `<div class="task-group-head"><h3 class="day">${c ? catIcon(c) : '📋'} ${esc(c ? lstName(c) : t('no_tclass'))} <span class="muted">${g.filter(d => !d.done).length}</span></h3>${canSort || sorting ? `<button type="button" class="btn small ${sorting ? 'primary' : ''}" data-act="tasksort" data-group="${esc(k)}" aria-pressed="${sorting}">${sorting ? '✓ ' + esc(t('task_sort_done')) : '↕ ' + esc(t('task_sort'))}</button>` : ''}</div>${sorting ? taskSortCard(g) : card(g)}`;
+    html += orderCategoryCard(g, k, c ? catIcon(c) : '📋', c ? lstName(c) : t('no_tclass'), 'task');
   });
   if (!visible.length) html += `<p class="muted center">${esc(t('nothing_upcoming'))}</p>`;
   return html;
@@ -1086,7 +1127,7 @@ function saveEdit(s) {
   }
   s.added.forEach(p => { if (d.photos.includes(p) && !S.photoUp.includes(p)) S.photoUp.push(p); });
   const before = S.docs[d.id];
-  if (d.kind === 'task' && before && (before.tcat || '') !== (d.tcat || '')) delete d.taskOrder;
+  if (orderable(d) && before && (d.kind === 'task' ? (before.tcat || '') !== (d.tcat || '') : (before.cat || '') !== (d.cat || ''))) delete d.taskOrder;
   if (!!d.done !== !!(before && before.done)) setDone(d, !!d.done);
   s.saved = true;
   putDoc(d);
@@ -2448,6 +2489,56 @@ function maintServDelete(id, sid) {
   }, true);
 }
 
+/* Long-press on a categorized item (not its check, photo or action buttons).
+   Keep scrolling/tapping normal and suppress only the click produced by the held pointer. */
+(function orderLongPress() {
+  let hold = null, suppress = false;
+  const stop = () => { if (hold) clearTimeout(hold.timer); hold = null; };
+  const rowOf = target => target.closest && target.closest('[data-order-id]');
+  function eligible(target) {
+    return !target.closest('button,input,textarea,select,a,[data-view]') && rowOf(target);
+  }
+  document.addEventListener('pointerdown', e => {
+    stop(); suppress = false;
+    if (e.button !== 0 || e.isPrimary === false || $('#modal')) return;
+    const row = eligible(e.target);
+    if (!row) return;
+    const d = S.docs[row.dataset.orderId];
+    if (!orderable(d)) return;
+    const range = orderPosition(d);
+    if (range.min >= range.max) return;
+    hold = { pointer: e.pointerId, x: e.clientX, y: e.clientY, timer: setTimeout(() => {
+      if (!hold || !row.isConnected) { stop(); return; }
+      hold = null; suppress = true; orderPositionDialog(d.id);
+    }, 550) };
+  }, true);
+  document.addEventListener('pointermove', e => {
+    if (hold && e.pointerId === hold.pointer && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10) stop();
+  }, true);
+  document.addEventListener('pointerup', stop, true);
+  document.addEventListener('pointercancel', stop, true);
+  document.addEventListener('scroll', stop, true);
+  document.addEventListener('contextmenu', e => {
+    const row = eligible(e.target);
+    if (!row) return;
+    e.preventDefault();
+    // Some mobile WebViews deliver contextmenu before the timer.
+    if (hold) { stop(); suppress = true; if (!$('#modal')) orderPositionDialog(row.dataset.orderId); }
+    else if (e.pointerType === 'mouse' || e.button === 2) { if (!$('#modal')) orderPositionDialog(row.dataset.orderId); }
+  }, true);
+  document.addEventListener('click', e => {
+    if (!suppress) return;
+    suppress = false;
+    e.preventDefault(); e.stopImmediatePropagation();
+  }, true);
+  document.addEventListener('keydown', e => {
+    const row = rowOf(e.target);
+    if (row && e.target === row && (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) {
+      e.preventDefault(); orderPositionDialog(row.dataset.orderId);
+    }
+  });
+})();
+
 /* ================= Events ================= */
 
 document.addEventListener('click', async e => {
@@ -2463,9 +2554,10 @@ document.addEventListener('click', async e => {
     return;
   }
   if (ds.act === 'taskmove') {
-    if (ui.tab === 'tasks' && !ui.q.trim() && moveTask(ds.id, Number(ds.delta))) render();
+    if ((ui.tab === 'tasks' || ui.tab === 'shop') && !ui.q.trim() && moveTask(ds.id, Number(ds.delta))) render();
     return;
   }
+  if (ds.act === 'taskposition') { orderPositionDialog(ds.id); return; }
   if (ds.toggle) {
     e.stopPropagation();
     const d = S.docs[ds.toggle];
@@ -2493,7 +2585,7 @@ document.addEventListener('click', async e => {
   if (ds.restore) { const [ln, i] = ds.restore.split('|'); if (ln === 'arsiv' || ln === 'lanBackup') restoreFrom(ln, +i); return; }
   if (ds.tab) { if (ui.tab !== ds.tab) { ui.q = ''; ui.taskSort = null; } ui.tab = ds.tab; render(); window.scrollTo(0, 0); return; }
   if (ds.open) { const d = S.docs[ds.open]; if (d) openEdit(d, false); return; }
-  if (ds.cat !== undefined && el.classList.contains('chip')) { ui.shopCat = ds.cat; render(); return; }
+  if (ds.cat !== undefined && el.classList.contains('chip')) { ui.shopCat = ds.cat; ui.taskSort = null; render(); return; }
   if (ds.tcat !== undefined && el.classList.contains('chip')) { ui.taskCat = ds.tcat; ui.taskSort = null; render(); return; }
   if (ds.hist) { ui.histOpen[ds.hist] = !ui.histOpen[ds.hist]; render(); return; }
   if (ds.newkind) { closeModal(); openEdit(newDoc(ds.newkind), true); return; }
