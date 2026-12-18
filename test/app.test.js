@@ -161,3 +161,55 @@ test('index.html: başvurulan her dosya var, sıra doğru; Ayarlar\'da iletişim
   assert.match(k, /firebase: true, ai: false/);
   assert.match(k, /HER AİLE KENDİ/);
 });
+
+test('Görev sıralama: konu içi, kalıcı, tamamlanmışlar ayrı, eski tarih sırası korunur', () => {
+  const app = R('www/app.js');
+  const source = app.slice(app.indexOf('function taskGroup'), app.indexOf('/* ---------- Güncelleme ----------'));
+  const ctx = vm.createContext({ console });
+  vm.runInContext(`
+    const S = { docs: {}, dirty: {} }, ui = { taskCat: '', taskSort: null };
+    const docs = kind => Object.values(S.docs).filter(d => d.kind === kind);
+    const lst = id => S.docs[id];
+    const putDoc = d => { S.docs[d.id] = d; S.dirty[d.id] = 1; };
+    const listItems = () => docs('lst');
+    const t = k => k, esc = s => String(s), docTitle = d => d.title;
+    const lstName = d => d.name, catIcon = () => '', card = g => g.map(d => d.id).join(',');
+    ${app.match(/function openFirst\(a, b\) \{[^\n]+\}/)[0]}
+    ${source}
+    function order(cat, done) { return docs('task').filter(d => taskGroup(d) === cat && !!d.done === done).sort(taskCompare).map(d => d.id).join(','); }
+    function setup() {
+      S.docs = {
+        x: { id: 'x', kind: 'lst', name: 'Ev' }, y: { id: 'y', kind: 'lst', name: 'Ofis' },
+        a: { id: 'a', kind: 'task', tcat: 'x', title: 'A', done: false, when: 20, notes: 'note', photos: ['p'] },
+        b: { id: 'b', kind: 'task', tcat: 'x', title: 'B', done: false, when: 10 },
+        c: { id: 'c', kind: 'task', tcat: 'x', title: 'C', done: false },
+        d: { id: 'd', kind: 'task', tcat: 'x', title: 'D', done: true },
+        e: { id: 'e', kind: 'task', tcat: 'y', title: 'E', done: false },
+        u: { id: 'u', kind: 'task', title: 'U', done: false },
+        v: { id: 'v', kind: 'task', title: 'V', done: false }
+      };
+    }
+    setup();
+  `, ctx);
+  const run = script => vm.runInContext(script, ctx);
+  assert.strictEqual(run("order('x', false)"), 'b,a,c');
+  assert.strictEqual(run("moveTask('c', -1)"), true);
+  assert.strictEqual(run("moveTask('c', -1)"), true);
+  assert.strictEqual(run("order('x', false)"), 'c,b,a');
+  assert.strictEqual(run("moveTask('c', -1)"), false);
+  assert.strictEqual(run("moveTask('a', 1)"), false);
+  assert.strictEqual(run("moveTask('e', -1)"), false);
+  assert.strictEqual(run("order('x', true)"), 'd');
+  assert.strictEqual(run("S.docs.a.notes + S.docs.a.photos[0]"), 'notep');
+  assert.strictEqual(run("Object.keys(S.dirty).sort().join(',')"), 'a,b,c');
+  // Simulate persistence or another device receiving the same saved JSON.
+  run("S.docs = JSON.parse(JSON.stringify(S.docs));");
+  assert.strictEqual(run("order('x', false)"), 'c,b,a');
+  run("S.docs.n = { id: 'n', kind: 'task', tcat: 'x', title: 'N', done: false, when: 1 }");
+  assert.strictEqual(run("order('x', false)"), 'c,b,a,n');
+  assert.strictEqual(run("moveTask('v', -1)"), true);
+  assert.strictEqual(run("order('', false)"), 'v,u');
+  assert.match(run("ui.taskSort = 'x'; renderTasks()"), /data-act="taskmove"/);
+  assert.match(run("ui.taskSort = null; renderTasks()"), /data-act="tasksort"/);
+  assert.doesNotMatch(run("renderTasks()"), /data-act="taskmove"/);
+});

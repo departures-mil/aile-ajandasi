@@ -776,6 +776,35 @@ function renderShop() {
   return html;
 }
 
+// Keep the old date order until the user moves something. Ranked tasks keep their
+// positions on save/sync; unranked (new) tasks follow them within the same status.
+function taskGroup(d) { return d.tcat && lst(d.tcat) ? d.tcat : ''; }
+function taskRank(d) { return Number.isSafeInteger(d.taskOrder) && d.taskOrder >= 0 ? d.taskOrder : Infinity; }
+function taskCompare(a, b) {
+  return Number(!!a.done) - Number(!!b.done) || (taskRank(a) - taskRank(b)) || openFirst(a, b);
+}
+function moveTask(id, delta) {
+  const d = S.docs[id];
+  if (!d || d.kind !== 'task' || (delta !== -1 && delta !== 1)) return false;
+  const g = docs('task').filter(x => taskGroup(x) === taskGroup(d) && !!x.done === !!d.done).sort(taskCompare);
+  const i = g.findIndex(x => x.id === id), j = i + delta;
+  if (i < 0 || j < 0 || j >= g.length) return false;
+  [g[i], g[j]] = [g[j], g[i]];
+  g.forEach((x, order) => {
+    if (x.taskOrder !== order) putDoc(Object.assign({}, x, { taskOrder: order }));
+  });
+  return true;
+}
+
+function taskSortCard(g) {
+  return `<div class="card task-sort-card">${g.map((d, i) => {
+    const up = i > 0 && !!g[i - 1].done === !!d.done;
+    const down = i + 1 < g.length && !!g[i + 1].done === !!d.done;
+    const button = (delta, enabled, key, icon) => `<button type="button" class="btn task-move" data-act="taskmove" data-id="${esc(d.id)}" data-delta="${delta}" aria-label="${esc(t(key) + ': ' + docTitle(d))}" title="${esc(t(key))}" ${enabled ? '' : 'disabled'}>${icon}</button>`;
+    return `<div class="row static ${d.done ? 'done' : ''}"><div class="rtext"><div class="rtitle"><span class="rname">${esc(docTitle(d))}</span></div></div><div class="task-moves">${button(-1, up, 'task_move_up', '↑')}${button(1, down, 'task_move_down', '↓')}</div></div>`;
+  }).join('')}</div>`;
+}
+
 function renderTasks() {
   const all = docs('task');
   const classes = listItems('tcat');
@@ -787,12 +816,15 @@ function renderTasks() {
   if (!all.length) return html + emptyState('✅', t('empty_tasks'));
   const visible = all.filter(d => !ui.taskCat || (d.tcat || '') === ui.taskCat);
   const groups = {};
-  visible.forEach(d => { const k = d.tcat && lst(d.tcat) ? d.tcat : ''; (groups[k] = groups[k] || []).push(d); });
+  visible.forEach(d => { const k = taskGroup(d); (groups[k] = groups[k] || []).push(d); });
   classes.map(c => c.id).concat(['']).forEach(k => {
     const g = groups[k];
     if (!g || !g.length) return;
     const c = lst(k);
-    html += `<h3 class="day">${c ? catIcon(c) : '📋'} ${esc(c ? lstName(c) : t('no_tclass'))} <span class="muted">${g.filter(d => !d.done).length}</span></h3>${card(g.sort(openFirst))}`;
+    const sorting = ui.taskSort === k;
+    const canSort = g.filter(d => !d.done).length > 1 || g.filter(d => d.done).length > 1;
+    g.sort(taskCompare);
+    html += `<div class="task-group-head"><h3 class="day">${c ? catIcon(c) : '📋'} ${esc(c ? lstName(c) : t('no_tclass'))} <span class="muted">${g.filter(d => !d.done).length}</span></h3>${canSort || sorting ? `<button type="button" class="btn small ${sorting ? 'primary' : ''}" data-act="tasksort" data-group="${esc(k)}" aria-pressed="${sorting}">${sorting ? '✓ ' + esc(t('task_sort_done')) : '↕ ' + esc(t('task_sort'))}</button>` : ''}</div>${sorting ? taskSortCard(g) : card(g)}`;
   });
   if (!visible.length) html += `<p class="muted center">${esc(t('nothing_upcoming'))}</p>`;
   return html;
@@ -1054,6 +1086,7 @@ function saveEdit(s) {
   }
   s.added.forEach(p => { if (d.photos.includes(p) && !S.photoUp.includes(p)) S.photoUp.push(p); });
   const before = S.docs[d.id];
+  if (d.kind === 'task' && before && (before.tcat || '') !== (d.tcat || '')) delete d.taskOrder;
   if (!!d.done !== !!(before && before.done)) setDone(d, !!d.done);
   s.saved = true;
   putDoc(d);
@@ -2424,6 +2457,15 @@ document.addEventListener('click', async e => {
   const ds = el.dataset;
   const top = ui.stack[ui.stack.length - 1];
 
+  if (ds.act === 'tasksort') {
+    ui.taskSort = ui.taskSort === ds.group ? null : ds.group;
+    render();
+    return;
+  }
+  if (ds.act === 'taskmove') {
+    if (ui.tab === 'tasks' && !ui.q.trim() && moveTask(ds.id, Number(ds.delta))) render();
+    return;
+  }
   if (ds.toggle) {
     e.stopPropagation();
     const d = S.docs[ds.toggle];
@@ -2449,10 +2491,10 @@ document.addEventListener('click', async e => {
   if (ds.copycode) { N.copy(ds.copycode); N.toast(t('copied')); return; }
   if (ds.archopen) { ui.archOpen = ui.archOpen === ds.archopen ? '' : ds.archopen; render(); return; }
   if (ds.restore) { const [ln, i] = ds.restore.split('|'); if (ln === 'arsiv' || ln === 'lanBackup') restoreFrom(ln, +i); return; }
-  if (ds.tab) { if (ui.tab !== ds.tab) ui.q = ''; ui.tab = ds.tab; render(); window.scrollTo(0, 0); return; }
+  if (ds.tab) { if (ui.tab !== ds.tab) { ui.q = ''; ui.taskSort = null; } ui.tab = ds.tab; render(); window.scrollTo(0, 0); return; }
   if (ds.open) { const d = S.docs[ds.open]; if (d) openEdit(d, false); return; }
   if (ds.cat !== undefined && el.classList.contains('chip')) { ui.shopCat = ds.cat; render(); return; }
-  if (ds.tcat !== undefined && el.classList.contains('chip')) { ui.taskCat = ds.tcat; render(); return; }
+  if (ds.tcat !== undefined && el.classList.contains('chip')) { ui.taskCat = ds.tcat; ui.taskSort = null; render(); return; }
   if (ds.hist) { ui.histOpen[ds.hist] = !ui.histOpen[ds.hist]; render(); return; }
   if (ds.newkind) { closeModal(); openEdit(newDoc(ds.newkind), true); return; }
   if (ds.lang) {

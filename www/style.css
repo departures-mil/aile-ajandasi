@@ -347,3 +347,11 @@ html.fc-host-android .topbar-sep { display: none; }
 .elecdock-btn { flex: none; min-height: 50px; padding: 0 16px; font-size: calc(16px * var(--font-scale)); font-weight: 700; white-space: nowrap; }
 @media (max-width: 420px) { .elecdock-v { font-size: calc(22px * var(--font-scale)); } .elecdock-btn { padding: 0 12px; font-size: calc(15px * var(--font-scale)); } }
 body.modal-open .elecdock, body.modal-open .tabs, body.modal-open .fab { display: none; }
+
+/* Task ordering is an explicit mode, keeping regular task rows uncluttered. */
+.task-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 18px 4px 8px; }
+.task-group-head h3.day { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.task-group-head > button { flex: none; }
+.task-moves { display: flex; flex: none; gap: 6px; }
+:where(#app, #modal) .task-move { min-width: 44px; min-height: 44px; padding: 4px 10px; font-size: 20px; color: var(--pri); }
+:where(#app, #modal) .task-move:disabled { opacity: .35; cursor: default; }
