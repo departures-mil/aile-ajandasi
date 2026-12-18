@@ -961,7 +961,7 @@ function renderScreen(s) {
       ${winModeBtn()}
       ${s.type === 'edit' ? `<button class="btn save" data-act="save">${esc(t('save'))}</button>` : ''}
     </header>
-    <main class="content screen">${body}</main>`;
+    <main class="content screen${s.type === 'settings' ? ' settings-screen' : ''}">${body}</main>`;
   if (s.type === 'edit') { bindEdit(s); fitAll(app()); }
   if (s.type === 'settings' && window.Kabuk) Kabuk.mountSettings(document.getElementById('fcAyarlar'));
 }

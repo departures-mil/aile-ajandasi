@@ -57,6 +57,24 @@ html.fc-host-android #topbar, html.fc-host-browser #topbar { padding: 8px 10px; 
 #app .settings-grid .card[data-fc-card] { padding: 20px; overflow: visible; margin-bottom: 18px; }
 #app .settings-grid .card[data-fc-card] .btn { font-weight: 500; }
 
+@media (min-width: 1100px) {
+  html.fc-host-electron .settings-screen {
+    max-width: none;
+    padding-inline: clamp(18px, 2vw, 40px);
+    columns: 2;
+    column-gap: 18px;
+  }
+  .fc-host-electron .settings-screen :is(#fcAyarlar, .aj-core) { display: contents; }
+  html.fc-host-electron #app .settings-screen > .card,
+  html.fc-host-electron #app .settings-screen .aj-core > .card {
+    break-inside: avoid;
+    margin-block: 0 18px;
+  }
+}
+@media (min-width: 1800px) {
+  html.fc-host-electron .settings-screen { columns: 3; }
+}
+
 :where(#app, #modal) .field { display: block; margin: 12px 0; }
 :where(#app, #modal) .field > span { display: block; font-size: calc(13px * var(--font-scale)); color: var(--muted); margin-bottom: 6px; font-weight: 600; }
 #app button.check { display: inline-block; margin: 0; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--pri); background: var(--card); color: var(--on-accent); font-weight: 800; flex: none; padding: 0; }
