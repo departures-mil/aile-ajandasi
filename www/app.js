@@ -121,6 +121,7 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 150);
 }
+let liveSavedDocs;
 function saveNow() {
   clearTimeout(saveTimer);
   // Reminder texts in this device's language; the phone/desktop scheduler prefers these.
@@ -130,6 +131,8 @@ function saveNow() {
   if (ui.syncing) { savePending = true; return; }
   savePending = false;
   N.save(JSON.stringify(S));
+  const records = JSON.stringify([S.docs, S.lanDel]);
+  if (records !== liveSavedDocs) { liveSavedDocs = records; window.LanCore?.changed?.(); }
   txPrefetchAll();
 }
 
