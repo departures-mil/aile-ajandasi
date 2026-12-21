@@ -3,4 +3,7 @@
     <string name="app_name">Ajandam</string>
     <string name="channel_reminders">Hatırlatmalar</string>
     <string name="channel_family">Aile</string>
+    <string name="widget_today">Bugünün görevleri</string>
+    <string name="widget_add_task">Görev ekle</string>
+    <plurals name="widget_task_count"><item quantity="one">%d açık görev</item><item quantity="other">%d açık görev</item></plurals>
 </resources>

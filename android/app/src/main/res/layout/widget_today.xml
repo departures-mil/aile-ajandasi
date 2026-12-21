@@ -1,0 +1,10 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+    android:padding="10dp" android:background="#163846">
+    <TextView android:id="@+id/widget_heading" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/widget_today" android:textStyle="bold" android:textColor="#FFFFFF" android:textSize="15sp" />
+    <TextView android:id="@+id/widget_count" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textColor="#ECF9F8" android:textSize="13sp" />
+    <Button android:id="@+id/widget_add" android:layout_width="wrap_content" android:layout_height="40dp"
+        android:text="@string/widget_add_task" android:textAllCaps="false" />
+</LinearLayout>

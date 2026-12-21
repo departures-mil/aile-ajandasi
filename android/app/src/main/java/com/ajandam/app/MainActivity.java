@@ -51,6 +51,7 @@ public class MainActivity extends Activity {
     WebView web;
     final Handler ui = new Handler(Looper.getMainLooper());
     String pendingDoc = "";
+    boolean pendingQuickTask;
     String pickCb = null;
     Uri captureUri = null;
     boolean loaded = false;
@@ -63,6 +64,7 @@ public class MainActivity extends Activity {
         Notify.ensureChannels(this);
         SyncJob.schedule(this);
         pendingDoc = getIntent() != null && getIntent().hasExtra("docId") ? getIntent().getStringExtra("docId") : "";
+        pendingQuickTask = getIntent() != null && TodayWidget.QUICK_TASK.equals(getIntent().getAction());
 
         web = new WebView(this);
         WebSettings s = web.getSettings();
@@ -180,6 +182,10 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         if (intent != null && intent.hasExtra("docId")) openDoc(intent.getStringExtra("docId"));
+        if (intent != null && TodayWidget.QUICK_TASK.equals(intent.getAction())) {
+            if (loaded) js("window.openQuickTask && window.openQuickTask()");
+            else pendingQuickTask = true;
+        }
     }
 
     @Override
@@ -302,6 +308,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean save(String s) {
             try { Store.writeText(Store.dataFile(MainActivity.this), s); } catch (Exception e) { return false; }
             bg(() -> Alarms.reschedule(MainActivity.this));
+            ui.post(() -> TodayWidget.refresh(MainActivity.this));
             return true;
         }
 
@@ -367,6 +374,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean setLang(String l) { Store.prefs(MainActivity.this).edit().putString("lang", l).apply(); return true; }
         @JavascriptInterface public String deviceLang() { return Locale.getDefault().getLanguage(); }
         @JavascriptInterface public String takeOpenDoc() { String d = pendingDoc; pendingDoc = ""; return d == null ? "" : d; }
+        @JavascriptInterface public boolean takeQuickTask() { boolean pending = pendingQuickTask; pendingQuickTask = false; return pending; }
 
         @JavascriptInterface public void share(String text) {
             Intent i = new Intent(Intent.ACTION_SEND);

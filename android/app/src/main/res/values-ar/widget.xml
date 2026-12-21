@@ -1,0 +1,5 @@
+<resources>
+    <string name="widget_today">مهام اليوم</string>
+    <string name="widget_add_task">إضافة مهمة</string>
+    <plurals name="widget_task_count"><item quantity="other">المهام المفتوحة: %d</item></plurals>
+</resources>

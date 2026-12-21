@@ -121,6 +121,7 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 150);
 }
+let liveSavedDocs;
 function saveNow() {
   clearTimeout(saveTimer);
   // Reminder texts in this device's language; the phone/desktop scheduler prefers these.
@@ -130,6 +131,8 @@ function saveNow() {
   if (ui.syncing) { savePending = true; return; }
   savePending = false;
   N.save(JSON.stringify(S));
+  const records = JSON.stringify([S.docs, S.lanDel]);
+  if (records !== liveSavedDocs) { liveSavedDocs = records; window.LanCore?.changed?.(); }
   txPrefetchAll();
 }
 
@@ -702,6 +705,26 @@ function clearDoneBtn() {
   return `<button class="btn small cleardone${n ? '' : ' off'}" data-act="cleardone">🧹 ${esc(t('clear_done'))} (${n})</button>`;
 }
 
+function weeklyPlan(today) {
+  const start = new Date(today);
+  const next = new Date(start);
+  next.setDate(start.getDate() + 7);
+  const people = listItems('person');
+  const person = people.some(p => p.id === ui.weekPerson) ? ui.weekPerson : '';
+  const items = Object.values(S.docs).filter(d => ['task', 'appt', 'visit'].includes(d.kind) &&
+    d.when >= today && d.when < +next && (!person || d.for === person)).sort((a, b) => a.when - b.when);
+  const groups = new Map();
+  for (const item of items) {
+    const key = dayKey(item.when);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  const rows = [...groups].map(([day, entries]) => `<h3 class="day">${esc(fmtDate(day, { weekday: 'long', day: 'numeric', month: 'long' }))}</h3>${card(entries, { timeOnly: true })}`).join('');
+  return `<section class="card week-plan"><h2>${esc(t('week_plan'))}</h2><label>${esc(t('week_person'))}
+    <select id="weekPerson"><option value="">${esc(t('everyone'))}</option>${people.map(p => `<option value="${esc(p.id)}"${person === p.id ? ' selected' : ''}>${esc(lstName(p))}</option>`).join('')}</select></label>
+    ${rows || `<p class="muted">${esc(t('week_empty'))}</p>`}</section>`;
+}
+
 function agendaBody() {
   const now = Date.now();
   const today = dayKey(now);
@@ -713,7 +736,7 @@ function agendaBody() {
   items.forEach(d => { const k = dayKey(d.when); (groups[k] = groups[k] || []).push(d); });
   const shopOpen = docs('shop').filter(d => !d.done);
   const undated = docs('task').filter(d => !d.when).sort(openFirst);
-  let html = netAgendaCard() + elecAgendaCard() + maintAgendaCard();
+  let html = weeklyPlan(today) + netAgendaCard() + elecAgendaCard() + maintAgendaCard();
   if (shopOpen.length) {
     const byCat = {};
     shopOpen.forEach(d => { byCat[d.cat || ''] = (byCat[d.cat || ''] || 0) + 1; });
@@ -2768,6 +2791,7 @@ document.addEventListener('click', async e => {
 
 document.addEventListener('change', e => {
   const el = e.target;
+  if (el.id === 'weekPerson') { ui.weekPerson = el.value; document.getElementById('agbody').innerHTML = agendaBody(); document.getElementById('weekPerson').focus(); return; }
   if (el.dataset && el.dataset.setting) {
     S.settings[el.dataset.setting] = el.checked;
     saveNow(); render(); return;
@@ -2784,6 +2808,7 @@ window.openDoc = id => {
   const d = S.docs[id];
   if (d) { ui.stack = []; openEdit(d, false); }
 };
+window.openQuickTask = () => openEdit(newDoc('task'), true);
 
 let lastUpdCheck = 0;
 window.onResumeApp = () => {
@@ -2856,6 +2881,7 @@ lastUpdCheck = Date.now();
 if (window.Kabuk) Kabuk.started();
 const pending = N.takeOpenDoc();
 if (pending) window.openDoc(pending);
+if (typeof N.takeQuickTask === 'function' && N.takeQuickTask()) window.openQuickTask();
 if (S.sync.enabled) syncNow();
 setTimeout(() => LanCore.autoTry(), 4000);
 setInterval(() => {

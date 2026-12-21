@@ -382,3 +382,6 @@ body.modal-open .elecdock, body.modal-open .tabs, body.modal-open .fab { display
 .order-item-name { overflow-wrap: anywhere; margin: 8px 0; color: var(--muted); }
 .order-popup input { text-align: center; font-size: 20px; }
 @media (max-width: 380px) { .task-sort-card .row { gap: 6px; padding: 10px 8px; } .task-moves { gap: 3px; } }
+.week-plan { padding: .85rem; margin-block-end: .75rem; }
+.week-plan h2 { margin: 0 0 .45rem; font-size: 1rem; }
+.week-plan select { margin-inline-start: .5rem; max-width: 100%; }

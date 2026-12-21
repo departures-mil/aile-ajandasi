@@ -424,3 +424,6 @@ Object.assign(I18N.ar, {
   maint_serv_note: 'ملاحظة', maint_serv_note_ph: 'مثلاً: تغيير الفلتر، تعبئة الغاز', maint_hist: 'الصيانات المنجزة',
   maint_confirm_del: 'حذف سجل الصيانة هذا؟', maint_rem_ti: 'موعد الصيانة', maint_rem_body: 'تاريخ الصيانة: {date}'
 });
+Object.assign(I18N.tr, { week_plan: 'Önümüzdeki 7 gün', week_person: 'Aile üyesi', week_empty: 'Bu hafta planlanmış kayıt yok.' });
+Object.assign(I18N.en, { week_plan: 'Next 7 days', week_person: 'Family member', week_empty: 'Nothing is scheduled this week.' });
+Object.assign(I18N.ar, { week_plan: 'الأيام السبعة المقبلة', week_person: 'فرد العائلة', week_empty: 'لا توجد مواعيد مجدولة هذا الأسبوع.' });

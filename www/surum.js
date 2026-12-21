@@ -1,9 +1,9 @@
 /* OTOMATİK: node tools/surum.js (kaynak: desktop/package.json + release-notes.json). Elle düzenlemeyin. */
 window.APP_RELEASE = {
- "version": "5.9.10",
+ "version": "5.9.12",
  "notes": {
-  "tr": "Windows’ta Ayarlar kartları geniş pencerelerde ekranı kullanarak iki veya üç sütuna yayılır.",
-  "en": "On Windows, Settings cards fill wide windows in two or three columns.",
-  "ar": "على ويندوز، تمتد بطاقات الإعدادات في النوافذ الواسعة عبر عمودين أو ثلاثة أعمدة."
+  "tr": "Haftalık planı ve ana ekranda bugünün görevlerini görüntüleyin. Kişisel sunucu rehberi ve eşlenmiş cihazlar arasında canlı eşitleme eklendi.",
+  "en": "View the weekly plan and today’s tasks in the home screen widget. Includes a personal server guide and live sync for paired devices.",
+  "ar": "اعرض الخطة الأسبوعية ومهام اليوم على الشاشة الرئيسية. يتضمن دليل الخادم الشخصي والمزامنة بين الأجهزة المقترنة."
  }
 };
