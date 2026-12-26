@@ -204,7 +204,7 @@
     var bar = document.getElementById('topbar'); if (!bar || tb) return;
     var vb = document.getElementById('verBadge'); if (vb) vb.textContent = 'v' + VER;
     tb = FC.topbar.mount(bar, {
-      before: [FC.announcements.button(), settingsBtn()],
+      before: [ui.el('span', { id: 'aj-sync-status', role: 'status', text: syncHeadline() }), FC.announcements.button(), settingsBtn()],
       sync: { state: 'off', onClick: function (st) { if (typeof S !== 'undefined' && S.sync.enabled) syncNow(); else { ui.toast(T('aj.syncSetup'), 'info'); if (typeof push === 'function' && window.__ajTop() !== 'settings') push({ type: 'settings' }); } } },
       lan: { state: 'off', onClick: function () { if (window.LanCore) LanCore.open(); } }
     });

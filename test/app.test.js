@@ -12,6 +12,59 @@ const ROOT = path.join(__dirname, '..');
 const R = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const desk = JSON.parse(R('desktop/package.json'));
 
+test('Wi-Fi delivery requires acknowledgment of the current revision and distinguishes same-name phones', async () => {
+  const replies = new Map();
+  const document = { getElementById: () => ({}), createElement: () => ({}), body: { appendChild() {} } };
+  const ctx = { window: {}, document, setTimeout() {}, clearTimeout() {} };
+  vm.runInNewContext(R('www/lan.js'), ctx);
+  const lan = ctx.window.LanCore;
+  let metadata = {};
+  lan.init({
+    app: 'ajandam', native: { lanReply: (id, reply) => replies.set(id, JSON.parse(reply)), toast() {} },
+    isDesktop: () => true, lang: () => 'tr', account: () => 'test-family',
+    device: () => ({ id: 'test-desktop', pf: 'desktop' }),
+    exportState: () => ({ docs: {}, dels: {} }), applyState() {},
+    loadMeta: () => metadata, saveMeta: value => { metadata = value; }
+  });
+  const send = async (id, fields) => {
+    const dev = { id, name: 'Telefon', pf: 'phone' };
+    await ctx.window.__lanReq(id, JSON.stringify({ app: 'ajandam', account: 'test-family', dev, state: { docs: {}, dels: {} }, ...fields }));
+    return replies.get(id);
+  };
+  const reply = await send('00000001');
+  await send('00000002');
+  assert.ok(reply.ok && reply.revision);
+  assert.strictEqual(lan.devices().length, 2);
+  assert.ok(lan.devices().every(device => !device.delivered));
+  await send('00000001', { op: 'ack', account: 'other-family', revision: reply.revision });
+  assert.ok(lan.devices().every(device => !device.delivered));
+  await send('00000001', { op: 'ack', revision: reply.revision });
+  assert.strictEqual(lan.devices().filter(device => device.delivered).map(device => device.id).join(), '00000001');
+  lan.changed();
+  await send('00000002', { op: 'ack', revision: reply.revision });
+  assert.ok(lan.devices().every(device => !device.delivered));
+  const next = await send('00000002');
+  await send('00000002', { op: 'ack', revision: next.revision });
+  assert.strictEqual(lan.devices().filter(device => device.delivered).map(device => device.id).join(), '00000002');
+});
+
+test('Cloud status waits for the recipient to report the exact sent batch', () => {
+  const source = R('www/app.js');
+  const ctx = { S: { sync: { uid: 'laptop', sentBatch: 'current' }, dirty: {}, delQ: [], photoUp: [], photoDel: [] } };
+  vm.runInNewContext(['cloudPending', 'cloudDelivered'].map(name =>
+    source.match(new RegExp('function ' + name + '\\([^]*?\\n}'))[0]).join('\n'), ctx);
+  assert.strictEqual(ctx.cloudDelivered({}), false);
+  const phone = { received: { laptop: 'older' } };
+  assert.strictEqual(ctx.cloudDelivered(phone), false);
+  phone.received.laptop = 'current';
+  assert.strictEqual(ctx.cloudDelivered(phone), true);
+  ctx.S.dirty.next = 1;
+  assert.strictEqual(ctx.cloudDelivered(phone), false);
+  delete ctx.S.dirty.next;
+  ctx.S.sync.pendingBatch = 'next';
+  assert.strictEqual(ctx.cloudDelivered(phone), false);
+});
+
 test('tek semver sürüm: desktop/package.json = www/surum.js = build.gradle = package.json', () => {
   assert.match(desk.version, /^\d+\.\d+\.\d+$/);
   assert.strictEqual(desk.name, 'aile-ajandasi', 'name DEĞİŞMEZ (veri yeri)');

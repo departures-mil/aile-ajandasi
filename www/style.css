@@ -19,6 +19,8 @@ textarea { resize: vertical; }
 #topbar { position: sticky; top: 0; z-index: 30; padding: 10px 16px; gap: 12px; }
 #topbar .page-title { font-size: calc(20px * var(--font-scale)); display: flex; align-items: center; gap: 8px; }
 #topbar .version-badge { margin-inline-start: 0; align-self: center; }
+#aj-sync-status { color: var(--text); font-size: .82em; overflow-wrap: anywhere; max-width: 24rem; align-self: center; }
+#aj-sync-status:empty { display: none; }
 html.fc-host-android #topbar, html.fc-host-browser #topbar { padding: 8px 10px; }
 @media (max-width: 640px) {
   #topbar { flex-wrap: wrap; row-gap: 6px; padding: 8px 10px; }

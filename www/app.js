@@ -122,17 +122,17 @@ function save() {
   saveTimer = setTimeout(saveNow, 150);
 }
 let liveSavedDocs;
-function saveNow() {
+function saveNow(duringSync = false) {
   clearTimeout(saveTimer);
   // Reminder texts in this device's language; the phone/desktop scheduler prefers these.
   S.alx = {};
   Object.values(S.docs).forEach(d => { if (d.kind !== 'lst') { const a = computeAl(d); S.alx[d.id] = { ti: a.ti, b: a.b }; } });
   // During a sync the phone may be busy signing in; saving then waits for it and the screen would freeze.
-  if (ui.syncing) { savePending = true; return; }
+  if (ui.syncing && duringSync !== true) { savePending = true; return; }
   savePending = false;
   N.save(JSON.stringify(S));
   const records = JSON.stringify([S.docs, S.lanDel]);
-  if (records !== liveSavedDocs) { liveSavedDocs = records; window.LanCore?.changed?.(); }
+  if (records !== liveSavedDocs) { liveSavedDocs = records; window.LanCore?.changed?.(); renderSyncDot(); }
   txPrefetchAll();
 }
 
@@ -287,8 +287,8 @@ function errText(r) {
     if (!b || /end of stream|timeout|timed out|reset|refused|unreachable|Unable to resolve|failed to connect|offline|ERR_/i.test(b)) return t('err_net');
     return t('err_net') + ' (' + b.slice(0, 120) + ')';
   }
-  try { const j = JSON.parse(r.body); if (j.error && j.error.message) return r.status + ': ' + j.error.message; } catch (e) {}
   if (r.status === 403) return t('err_perm');
+  try { const j = JSON.parse(r.body); if (j.error && j.error.message) return r.status + ': ' + j.error.message; } catch (e) {}
   return 'HTTP ' + r.status;
 }
 async function fsCommit(writes) {
@@ -313,6 +313,21 @@ async function fsListAll(path) {
 }
 function idOf(name) { return name.slice(name.lastIndexOf('/') + 1); }
 
+function cloudMember(doc) {
+  const f = doc.fields || {};
+  const read = key => f[key]?.stringValue || '';
+  return {
+    uid: idOf(doc.name), id: read('dev'), name: read('name') || '?', pf: read('pf'),
+    seen: Date.parse(doc.updateTime) || 0, batch: read('batch'),
+    received: Object.fromEntries(Object.entries(f.received?.mapValue?.fields || {}).map(([id, value]) => [id, value.stringValue]))
+  };
+}
+
+function cloudPending() {
+  return Object.keys(S.dirty || {}).length + Object.keys(S.tomb || {}).length
+    + S.delQ.length + S.photoUp.length + S.photoDel.length;
+}
+
 let syncTimer = null;
 function scheduleSync() {
   if (!S.sync.enabled) return;
@@ -336,6 +351,10 @@ async function syncNow() {
     const writes = ids.map(id => docWrite(S.docs[id])).concat(tombs.map(id => docWrite(S.tomb[id])))
       .concat(dels.map(id => ({ delete: fsName(famPath('docs/' + id)) })))
       .concat(pdels.map(id => ({ delete: fsName(famPath('photos/' + id)) })));
+    if (writes.length || S.photoUp.length) {
+      S.sync.pendingBatch = uid();
+      saveNow(true);
+    }
     for (let i = 0; i < writes.length; i += 200) {
       const r = await fsCommit(writes.slice(i, i + 200));
       if (r.status !== 200) throw new Error(errText(r));
@@ -349,16 +368,23 @@ async function syncNow() {
     // 2. upload photos
     for (const pid of S.photoUp.slice()) {
       const r = await nat('uploadPhoto', pid, S.sync.fid);
-      if (r.status === 200 || r.status === 404) S.photoUp = S.photoUp.filter(x => x !== pid);
+      if (r.status === 200 || r.status === 404) {
+        if (r.status === 404) S.sync.pendingBatch = '';
+        S.photoUp = S.photoUp.filter(x => x !== pid);
+      }
       else throw new Error(errText(r));
     }
 
     // 3. pull everything
+    // Sample the advertised batches before pulling records. A later batch must wait for another pull.
+    let members;
+    try { members = (await fsListAll(famPath('members'))).map(cloudMember); } catch (e) { /* member metadata can be retried */ }
     const remote = await fsListAll(famPath('docs'));
     const next = {};
     const tombsSeen = [];
+    let completePull = true;
     remote.forEach(x => {
-      try { const d = JSON.parse(x.fields.json.stringValue); if (d.del) tombsSeen.push(d); else next[idOf(x.name)] = d; } catch (e) {}
+      try { const d = JSON.parse(x.fields.json.stringValue); if (d.del) tombsSeen.push(d); else next[idOf(x.name)] = d; } catch (e) { completePull = false; }
     });
     // 5.7 kuralı: hiçbir kayıt kaybolmaz. Eşitleme sırasında burada da değişen kayıtta yeni olan kalır, eski hal yedeğe gider
     // (Ayarlar → Arşiv ve yedekler); başka cihazda silinen kayıt bu cihazda arşivlenir, fotoğraf dosyaları silinmez.
@@ -390,10 +416,7 @@ async function syncNow() {
       S.sync.admins = (((f.admins || {}).arrayValue || {}).values || []).map(v => v.stringValue).filter(Boolean);
       S.sync.familyName = (f.name || {}).stringValue || S.sync.familyName;
     }
-    try {
-      const ms = await fsListAll(famPath('members'));
-      S.sync.members = ms.map(m => ({ uid: idOf(m.name), name: ((m.fields || {}).name || {}).stringValue || '?', pf: ((m.fields || {}).pf || {}).stringValue || '' }));
-    } catch (e) {}
+    if (members) S.sync.members = members;
     // Unknown deletion marks (not from the main phone or a device with full rights) are ignored: the item stays.
     tombsSeen.forEach(d => { if (!isTomb(d) && !S.docs[d.id]) { const c = Object.assign({}, d); delete c.del; delete c.delBy; S.docs[d.id] = c; } });
     if (S.sync.adminUid === S.sync.uid) {
@@ -404,12 +427,6 @@ async function syncNow() {
       });
       await autoFullRights();
     }
-    if (S.sync.pfSent !== 2) {
-      // Tell the family which kind of device this is (phone or computer), once.
-      const r = await fsCommit([memberWrite(S.sync.uid)]);
-      if (r.status === 200) S.sync.pfSent = 2;
-    }
-
     // 5. fetch missing photos
     let fetched = 0;
     for (const d of Object.values(S.docs)) {
@@ -419,6 +436,25 @@ async function syncNow() {
           fetched++;
           await nat('downloadPhoto', p, S.sync.fid);
         }
+      }
+    }
+    if (members && completePull) {
+      const mine = members.find(m => m.uid === S.sync.uid);
+      const received = Object.fromEntries(members.filter(m => m.uid !== S.sync.uid && m.batch).map(m => [m.uid, m.batch]));
+      const batch = S.sync.pendingBatch || mine?.batch || '';
+      const receiptsChanged = Object.keys(received).length !== Object.keys(mine?.received || {}).length
+        || Object.entries(received).some(([id, value]) => mine?.received?.[id] !== value);
+      if (mine && (batch !== mine.batch || receiptsChanged
+          || Date.now() - mine.seen > 300000)) {
+        saveNow(true);
+        const write = memberWrite(S.sync.uid, { batch, received });
+        write.currentDocument = { exists: true };
+        const r = await fsCommit([write]);
+        if (r.status !== 200) throw new Error(errText(r));
+      }
+      if (mine) {
+        S.sync.sentBatch = batch;
+        if (S.sync.pendingBatch === batch) S.sync.pendingBatch = '';
       }
     }
     S.sync.lastSync = Date.now();
@@ -463,11 +499,17 @@ async function createFamily(apiKey, projectId, name) {
   Object.values(S.docs).forEach(d => (d.photos || []).forEach(p => { if (!S.photoUp.includes(p)) S.photoUp.push(p); }));
 }
 
-function memberWrite(myUid) {
-  return { update: { name: fsName(famPath('members/' + myUid)), fields: {
+function memberWrite(myUid, status) {
+  const fields = {
     name: { stringValue: S.me.name || t('member') }, dev: { stringValue: S.me.id }, ca: { integerValue: String(Date.now()) },
     pf: { stringValue: isDesktop() ? 'desktop' : 'phone' }
-  } } };
+  };
+  if (status) {
+    fields.batch = { stringValue: status.batch };
+    fields.received = { mapValue: { fields: Object.fromEntries(Object.entries(status.received)
+      .map(([id, batch]) => [id, { stringValue: batch }])) } };
+  }
+  return { update: { name: fsName(famPath('members/' + myUid)), fields }, updateMask: { fieldPaths: Object.keys(fields) } };
 }
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -522,6 +564,8 @@ function leaveFamily() {
   S.sync.enabled = false;
   N.setSync(JSON.stringify({ apiKey: S.sync.apiKey, projectId: S.sync.projectId, fid: '', enabled: false }));
   S.sync.fid = ''; S.sync.adminUid = ''; S.sync.admins = []; S.sync.members = []; S.sync.familyName = '';
+  delete S.sync.pendingBatch;
+  delete S.sync.sentBatch;
   S.dirty = {}; S.delQ = []; S.photoUp = []; S.photoDel = [];
   saveNow();
 }
@@ -536,11 +580,10 @@ async function makeAdmin(memberUid) {
   saveNow();
 }
 
-/** The owner's own other devices get full rights automatically: their computers and devices with the main phone's name. */
+/** Keep the existing desktop setup behavior. Phone names are not device identities. */
 async function autoFullRights() {
-  const mine = foldText((S.sync.members.find(m => m.uid === S.sync.uid) || {}).name || S.me.name);
   const want = S.sync.members.filter(m => m.uid !== S.sync.uid && !(S.sync.admins || []).includes(m.uid) && !(S.sync.notAdmins || []).includes(m.uid)
-    && (m.pf === 'desktop' || (mine && foldText(m.name) === mine)));
+    && m.pf === 'desktop');
   for (const m of want) { try { await setFullRights(m.uid, true); } catch (e) { /* next sync tries again */ } }
 }
 
@@ -601,12 +644,38 @@ function render() {
 function renderSyncDot() {
   // Üst çubuktaki Eşitle düğmesi: idle | syncing | error | off | offline (+ gönderilmeyi bekleyen kayıt sayısı)
   if (!window.Kabuk) return;
-  const pending = Object.keys(S.dirty || {}).length + (S.delQ || []).length + (S.photoUp || []).length;
+  const pending = cloudPending();
   const st = !S.sync.enabled ? 'off' : ui.syncing ? 'syncing' : (navigator.onLine === false ? 'offline' : S.sync.lastError ? 'error' : 'idle');
   Kabuk.setSync(st, S.sync.enabled ? pending : 0);
   Kabuk.setLan(!window.LanCore || !LanCore.available() ? 'off' : LanCore.busy() ? 'busy' : 'on');
+  const status = document.querySelector('#aj-sync-status');
+  if (status) status.textContent = syncHeadline();
 }
 
+function deviceCode(id) { return String(id || '').slice(-8).toUpperCase(); }
+function deviceLabel(member) {
+  return member ? [tx(member.name), deviceCode(member.id || member.uid)].filter(Boolean).join(' · ') : '';
+}
+function deviceDetails(member) {
+  const type = t(member.pf === 'desktop' ? 'sync_pc' : member.pf === 'phone' ? 'sync_phone' : 'sync_device');
+  const id = deviceCode(member.id || member.uid);
+  return [type, id, member.seen ? t('sync_seen', { time: fmtWhen(member.seen) }) : ''].filter(Boolean).join(' · ');
+}
+function cloudDelivered(member) {
+  const sy = S.sync;
+  return Boolean(!cloudPending() && !sy.pendingBatch && sy.sentBatch && member.received?.[sy.uid] === sy.sentBatch);
+}
+function syncHeadline() {
+  const sy = S.sync;
+  if (ui.syncing) return t('sync_checking');
+  if (sy.enabled && cloudPending()) return t('sync_pending', { n: cloudPending() });
+  if (sy.enabled && sy.lastError) return t('sync_issue');
+  const delivered = (sy.enabled ? (sy.members || []).filter(m => m.uid !== sy.uid && cloudDelivered(m)) : [])
+    .concat((window.LanCore?.devices() || []).filter(m => m.delivered));
+  if (delivered.length) return t('sync_arrived', { name: deviceLabel(delivered[0]) });
+  if ((sy.enabled && (sy.sentBatch || sy.pendingBatch)) || window.LanCore?.devices().length) return t('sync_waiting');
+  return '';
+}
 function itemRow(d, opts = {}) {
   const medLogo = d.kind === 'appt' ? [lst(d.doctor), lst(d.place)].find(l => l && l.logo) : null;
   const icon = medLogo ? catIcon(medLogo) : d.kind === 'appt' && d.sub === 'hospital' ? '🏥' : d.kind === 'appt' && d.sub === 'test' ? '🧪' : KINDS[d.kind].icon;
@@ -1229,14 +1298,18 @@ function renderSettings() {
       <button class="btn wide" data-act="syncnow">🔄 ${esc(t('sync_now'))}</button>
       <h4>${esc(t('members'))}</h4>
       <div class="card">${(sy.members || []).map(m => `<div class="row static"><span class="kicon">${m.uid === sy.adminUid ? '👑' : isCoAdmin(m.uid) ? '🔑' : '📱'}</span>
-        <div class="rtext"><div class="rtitle">${esc(tx(m.name))}${m.uid === sy.uid ? ' (' + esc(t('you')) + ')' : ''}</div>${isCoAdmin(m.uid) ? `<div class="rmeta">🔑 ${esc(t('full_rights'))}</div>` : ''}</div>
-        ${admin && m.uid !== sy.uid && m.uid !== sy.adminUid ? `<button class="btn small" data-fullrights="${m.uid}" title="${esc(t('full_rights'))}">${isCoAdmin(m.uid) ? '🔒' : '🔑'}</button><button class="btn small" data-mkadmin="${m.uid}">👑</button><button class="btn small danger" data-rmmember="${m.uid}">✕</button>` : ''}
+        <div class="rtext"><div class="rtitle">${esc(tx(m.name))}${m.uid === sy.uid ? ' (' + esc(t('you')) + ')' : ''}</div>
+          <div class="rmeta">${esc(deviceDetails(m))}</div>
+          ${isCoAdmin(m.uid) ? `<div class="rmeta">🔑 ${esc(t('full_rights'))}</div>` : ''}
+          ${m.uid !== sy.uid && sy.sentBatch ? `<div class="rmeta">${esc(t(cloudDelivered(m) ? 'sync_received' : 'sync_unconfirmed'))}</div>` : ''}</div>
+        ${admin && m.uid !== sy.uid && m.uid !== sy.adminUid ? `<button class="btn small" data-fullrights="${esc(m.uid)}" title="${esc(t(isCoAdmin(m.uid) ? 'remove_rights' : 'give_full_rights'))}">${isCoAdmin(m.uid) ? '🔒' : '🔑'}</button><button class="btn small" data-mkadmin="${esc(m.uid)}" title="${esc(t('make_admin'))}">👑</button><button class="btn small danger" data-rmmember="${esc(m.uid)}" title="${esc(t('delete'))}">✕</button>` : ''}
       </div>`).join('') || `<p class="muted pad">—</p>`}</div>
       <button class="link danger" data-act="leave">${esc(t('leave_family'))}</button>`;
   }
   return `
     <section class="card pad">
       ${field(t('my_name'), `<input id="myname" value="${esc(S.me.name)}" placeholder="${esc(t('my_name_ph'))}">`)}
+      <div class="rmeta">${esc(deviceDetails({ id: S.me.id, pf: isDesktop() ? 'desktop' : 'phone' }))}</div>
     </section>
     <section class="card pad">
       <h4>📋 ${esc(t('lists'))}</h4>
@@ -1257,6 +1330,8 @@ function renderSettings() {
     <section class="card pad">
       <h4>📶 ${esc(t('lan_title'))}</h4>
       <p class="muted small">${esc(t('lan_desc'))}</p>
+      ${(window.LanCore?.devices() || []).map(m => `<div class="row static"><div class="rtext"><div class="rtitle">${esc(tx(m.name) || t('sync_device'))}</div>
+        <div class="rmeta">${esc(deviceDetails(m))}</div><div class="rmeta">${esc(t(m.delivered ? 'sync_received' : 'sync_unconfirmed'))}</div></div></div>`).join('')}
       <button class="btn wide" data-act="lan">📶 ${esc(t('lan_open'))}</button>
     </section>
     ${archiveHtml()}
@@ -2652,7 +2727,7 @@ document.addEventListener('click', async e => {
   if (ds.fullrights) {
     const m = S.sync.members.find(x => x.uid === ds.fullrights);
     const on = !isCoAdmin(ds.fullrights);
-    confirmBox(t(on ? 'confirm_full_rights' : 'confirm_remove_rights', { name: m ? tx(m.name) : '' }), on ? t('give_full_rights') : t('remove_rights'), async () => {
+    confirmBox(t(on ? 'confirm_full_rights' : 'confirm_remove_rights', { name: deviceLabel(m) }), on ? t('give_full_rights') : t('remove_rights'), async () => {
       try { await setFullRights(ds.fullrights, on); N.toast(t('saved')); } catch (err) { N.toast(String(err.message || err)); }
       render();
     }, !on);
@@ -2660,7 +2735,7 @@ document.addEventListener('click', async e => {
   }
   if (ds.mkadmin) {
     const m = S.sync.members.find(x => x.uid === ds.mkadmin);
-    confirmBox(t('confirm_admin', { name: m ? m.name : '' }), t('make_admin'), async () => {
+    confirmBox(t('confirm_admin', { name: deviceLabel(m) }), t('make_admin'), async () => {
       try { await makeAdmin(ds.mkadmin); N.toast(t('saved')); } catch (err) { N.toast(String(err.message || err)); }
       render();
     });
@@ -2668,7 +2743,7 @@ document.addEventListener('click', async e => {
   }
   if (ds.rmmember) {
     const m = S.sync.members.find(x => x.uid === ds.rmmember);
-    confirmBox(t('confirm_remove_member', { name: m ? m.name : '' }), t('delete'), async () => {
+    confirmBox(t('confirm_remove_member', { name: deviceLabel(m) }), t('delete'), async () => {
       try { await removeMember(ds.rmmember); } catch (err) { N.toast(String(err.message || err)); }
       render();
     }, true);
@@ -2852,7 +2927,7 @@ LanCore.init({
   lang: () => S.settings.lang,
   isDesktop,
   account: () => (S.sync.enabled ? S.sync.fid || '' : ''),
-  device: () => ({ id: S.me.id, name: S.me.name || (isDesktop() ? 'PC' : 'Telefon') }),
+  device: () => ({ id: S.me.id, name: S.me.name || t(isDesktop() ? 'sync_pc' : 'sync_phone'), pf: isDesktop() ? 'desktop' : 'phone' }),
   busy: () => ui.syncing,
   exportState: () => ({ docs: Object.assign({}, S.docs), dels: Object.assign({}, S.lanDel || {}) }),
   applyState: lanApply,
@@ -2862,6 +2937,7 @@ LanCore.init({
   capturedDone: () => { if (window.__lanShot) N.deletePhotoLocal(window.__lanShot); window.__lanShot = ''; },
   loadMeta: () => S.lan || {},
   saveMeta: m => { S.lan = m; save(); },
+  statusChanged: () => { if (ui.stack.at(-1)?.type === 'settings' && !$('#modal') && !$('input:focus, select:focus, textarea:focus')) render(); else renderSyncDot(); },
   refresh: () => { const top = ui.stack[ui.stack.length - 1]; if ((top && top.type === 'edit') || $('#modal')) renderSyncDot(); else render(); },
   photosChanged: () => {}
 });

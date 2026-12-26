@@ -140,6 +140,19 @@
   let liveVersion = 0, localEdits = 0;
   const liveWaiters = new Set();
   const version = () => liveSession + '.' + liveVersion;
+  const peerId = dev => typeof dev?.id === 'string' && /^[a-z0-9_-]{1,80}$/i.test(dev.id) ? dev.id : '';
+  function rememberPeer(dev, confirmed) {
+    const id = peerId(dev);
+    if (!id) return;
+    const m = meta();
+    const peers = m.devices || [];
+    const previous = peers.find(p => p.id === id);
+    if (previous && (!confirmed || previous.confirmed === confirmed) && Date.now() - previous.seen < 60000) return;
+    m.devices = [{ id, name: String(dev.name || '').slice(0, 100), pf: dev.pf, seen: Date.now(),
+      confirmed: confirmed || previous?.confirmed || '' }, ...peers.filter(p => p.id !== id)].slice(0, 32);
+    saveMeta(m);
+    if (A.statusChanged) A.statusChanged();
+  }
   let editTimer;
   async function sendEdit() {
     if (isDesk() || document.hidden) return;
@@ -203,10 +216,15 @@
     if (p.op === 'waitRevision') return waitChange(p.since);
     const mine = A.account ? A.account() : '';
     if (p.account && mine && p.account !== mine) return { ok: false, error: 'account', account: mine };
+    if (p.op === 'ack') {
+      if (p.revision === version()) rememberPeer(p.dev, p.revision);
+      return { ok: true };
+    }
     await waitIdle();
     running = true;
     try {
       const local = A.exportState();
+      const revision = version();
       const merged = merge(local, p.state);
       merged.dels = pruneDels(merged.dels);
       const rep = summary(local, merged);
@@ -216,8 +234,9 @@
       if (rep.added || rep.updated || rep.removed) changed();
       const dev = (p.dev && p.dev.name) || '';
       const m = meta(); m.lastIn = { at: Date.now(), dev }; saveMeta(m);
+      rememberPeer(p.dev);
       toast('📶 ' + (dev ? dev + ' ' : '') + tt('from') + ' ✓');
-      return { ok: true, v: 1, account: mine, dev: A.device(), state: local, photos };
+      return { ok: true, v: 1, account: mine, dev: A.device(), state: local, photos, revision };
     } finally { running = false; }
   }
 
@@ -269,6 +288,7 @@
       if (!host) throw new Error('e_find');
       step(tt('sending'));
       const local = A.exportState();
+      const sentRevision = version();
       const body = JSON.stringify({ v: 1, app: A.app, account: A.account ? A.account() : '', dev: A.device(), state: local });
       const r = await call('lanHttp', 'POST', base(host, t.port) + '/lan/sync', body, 180000, t.key);
       if (r.status === 403) throw new Error('e_key');
@@ -301,6 +321,13 @@
       m.pairs = (m.pairs || []).filter(x => x.key !== t.key);
       m.pairs.unshift({ app: A.app, key: t.key, port: t.port, hosts: [host].concat(t.hosts.filter(h => h !== host)).slice(0, 4), name, last: Date.now() });
       saveMeta(m);
+      if (typeof j.revision === 'string') {
+        rememberPeer(j.dev, sentRevision);
+        const ack = JSON.stringify({ app: A.app, op: 'ack', account: A.account ? A.account() : '', dev: A.device(), revision: j.revision });
+        try { await call('lanHttp', 'POST', base(host, t.port) + '/lan/sync', ack, 5000, t.key); } catch { /* the next sync can acknowledge again */ }
+      } else {
+        rememberPeer(j.dev);
+      }
       return rep;
     } finally { running = false; }
   }
@@ -563,5 +590,7 @@
     };
   }
 
-  window.LanCore = { changed, init, open, close, autoTry, merge, canon, parseTarget, available: () => !!(A && has('lanHttp')), busy: () => running };
+  window.LanCore = { changed, init, open, close, autoTry, merge, canon, parseTarget,
+    devices: () => A ? (meta().devices || []).map(p => ({ ...p, delivered: p.confirmed === version() })) : [],
+    available: () => !!(A && has('lanHttp')), busy: () => running };
 })();
