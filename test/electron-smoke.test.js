@@ -22,7 +22,7 @@ function run(env) {
   const args = [path.join(ROOT, 'desktop'), '--no-sandbox', '--disable-gpu', '--user-data-dir=' + userData];
   const cmd = needX ? 'xvfb-run' : electron;
   const full = needX ? ['-a', '-s', '-screen 0 1600x1000x24', electron].concat(args) : args;
-  const r = spawnSync(cmd, full, { encoding: 'utf8', timeout: 100000, env: Object.assign({}, process.env, { AJANDAM_SMOKE: '1', ELECTRON_DISABLE_SECURITY_WARNINGS: '1' }, env) });
+  const r = spawnSync(cmd, full, { encoding: 'utf8', timeout: 100000, windowsHide: true, env: Object.assign({}, process.env, { AJANDAM_SMOKE: '1', ELECTRON_DISABLE_SECURITY_WARNINGS: '1' }, env) });
   const line = String(r.stdout || '').split('\n').find((l) => l.startsWith('AJ_SMOKE '));
   assert.ok(line, 'çıktı yok: ' + (r.stdout || '') + (r.stderr || '').slice(-2000));
   const o = JSON.parse(line.slice(9));
@@ -50,9 +50,12 @@ test('Electron (geliştirme kipi): pencere, çekirdek, tam ekran, üst çubuk', 
   assert.strictEqual(o.winBtns, 4, 'Küçült · Orta · Tam ekran · Kapat');
   assert.strictEqual(o.updateBtn, true, 'Güncelle düğmesi her zaman görünür');
   assert.strictEqual(o.tabs, 8);
+  assert.strictEqual(o.today, true, 'haftalık plan Bugün ekranında');
+  assert.strictEqual(o.quickEntry, true, 'tek satırlık görev girişi');
   assert.strictEqual(o.scheme, 'falcon');
   assert.strictEqual(o.channel, 'win-app');
-  assert.strictEqual(o.fullscreen, true, 'her açılışta tam ekran');
+  if (process.env.AJANDAM_SMOKE_HIDDEN === '1') assert.strictEqual(o.visible, false, 'gizli test penceresi');
+  else assert.strictEqual(o.fullscreen, true, 'her açılışta tam ekran');
   assert.strictEqual(o.ok, true);
 });
 

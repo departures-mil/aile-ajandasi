@@ -387,3 +387,17 @@ body.modal-open .elecdock, body.modal-open .tabs, body.modal-open .fab { display
 .week-plan { padding: .85rem; margin-block-end: .75rem; }
 .week-plan h2 { margin: 0 0 .45rem; font-size: 1rem; }
 .week-plan select { margin-inline-start: .5rem; max-width: 100%; }
+.quick-task { display: flex; gap: .5rem; margin-block-end: .65rem; }
+.quick-task input { flex: 1; min-inline-size: 0; }
+.quick-task button, .undo-bar button { flex-shrink: 0; }
+.today-section > .day { font-size: 1rem; }
+.today-section > p { margin-block: .4rem .8rem; }
+.today-more > summary { cursor: pointer; margin-block: .75rem; }
+.undo-bar { display: flex; align-items: center; gap: .45rem; padding: .5rem; margin-block-end: .65rem; border: 1px solid var(--accent); border-radius: .65rem; background: var(--card); }
+.undo-bar span { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.archive-detail { white-space: pre-wrap; overflow-wrap: anywhere; }
+.archive-photo { inline-size: 5rem; block-size: 5rem; object-fit: cover; margin-inline-end: .35rem; }
+#aj-sync-detail:empty { display: none; }
+@media (min-width: 880px) {
+  .desktop .today-overview { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; align-items: start; }
+}

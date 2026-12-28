@@ -74,6 +74,12 @@
 
   let A = null;
   let running = false;
+  let linkError = '';
+  function setLinkError(key) {
+    if (key === linkError) return;
+    linkError = key;
+    A.statusChanged?.();
+  }
   const tt = k => { const l = (A && A.lang && A.lang()) || 'tr'; return (TXT[l] || TXT.tr)[k] || TXT.tr[k] || k; };
   const escH = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const nat = () => A.native;
@@ -97,7 +103,9 @@
     Object.entries((b && b.dels) || {}).forEach(([id, ts]) => { if (!(dels[id] >= ts)) dels[id] = ts; });
     const docs = {}, conflicts = [];
     new Set(Object.keys(da).concat(Object.keys(db))).forEach(id => {
-      const x = da[id], y = db[id];
+      const deleted = dels[id];
+      const x = da[id] && (!deleted || stamp(da[id]) > deleted) ? da[id] : null;
+      const y = db[id] && (!deleted || stamp(db[id]) > deleted) ? db[id] : null;
       if (x && y) {
         const cx = canon(x), cy = canon(y);
         if (cx === cy) { docs[id] = x; return; }
@@ -108,8 +116,7 @@
         return;
       }
       const d = x || y;
-      if (dels[id] && dels[id] >= stamp(d)) return; // silindikten sonra değişmemiş: silinir
-      docs[id] = d;
+      if (d) docs[id] = d;
     });
     return { docs, dels, conflicts };
   }
@@ -193,9 +200,9 @@
       const pendingEdit = localEdits;
       const since = sentEdit === pendingEdit ? cursor : '';
       const reply = await call('lanHttp', 'GET', address + '/lan/events?since=' + encodeURIComponent(since), '', 13000, p.key);
-      if (reply.status !== 200) { delay = 4500; return; }
+      if (reply.status !== 200) { setLinkError(reply.status === 403 ? 'e_key' : 'e_net'); delay = 4500; return; }
       const event = JSON.parse(reply.body);
-      if (!event.ok || event.app !== A.app || typeof event.version !== 'string') { delay = 4500; return; }
+      if (!event.ok || event.app !== A.app || typeof event.version !== 'string') { setLinkError('e_net'); delay = 4500; return; }
       const latest = meta();
       if (latest.live === false || !latest.auto || document.hidden || latest.pairs[0]?.key !== p.key) return;
       if (cursor !== event.version || sentEdit !== localEdits) {
@@ -205,7 +212,11 @@
         sentEdit = edit;
         if (A.refresh) A.refresh();
       }
-    } catch { delay = 2200; }
+      setLinkError('');
+    } catch {
+      if (!linkError) setLinkError('e_net');
+      delay = 2200;
+    }
     finally { setTimeout(liveLoop, delay); }
   }
 
@@ -294,13 +305,12 @@
       if (r.status === 403) throw new Error('e_key');
       let j = null;
       try { j = JSON.parse(r.body); } catch (e) { /* */ }
-      if (!j) throw new Error(tt('e_net') + (r.body ? ': ' + String(r.body).slice(0, 80) : ''));
+      if (!j) throw new Error('e_net');
       if (!j.ok) throw new Error(j.error === 'account' ? 'e_acc' : j.error === 'app' ? 'e_app' : String(j.error || 'error'));
       step(tt('merging'));
-      const merged = merge(local, j.state);
-      merged.dels = pruneDels(merged.dels);
       const now = A.exportState(); // gönderim sırasında değişen olduysa onu da katar
-      const final = canon(now.docs) === canon(local.docs) ? merged : merge(now, j.state);
+      const final = merge(now, j.state);
+      final.dels = pruneDels(final.dels);
       const rep = summary(now, final);
       A.applyState(final, rep);
       // fotoğraflar / dosyalar: yalnızca eksik taraf alır
@@ -328,8 +338,15 @@
       } else {
         rememberPeer(j.dev);
       }
+      setLinkError('');
       return rep;
-    } finally { running = false; }
+    } catch (error) {
+      setLinkError(TXT.tr[error.message] ? error.message : 'e_net');
+      throw error;
+    } finally {
+      running = false;
+      A.statusChanged?.();
+    }
   }
 
   function repText(r) {
@@ -591,6 +608,7 @@
   }
 
   window.LanCore = { changed, init, open, close, autoTry, merge, canon, parseTarget,
+    linkError: () => linkError,
     devices: () => A ? (meta().devices || []).map(p => ({ ...p, delivered: p.confirmed === version() })) : [],
     available: () => !!(A && has('lanHttp')), busy: () => running };
 })();

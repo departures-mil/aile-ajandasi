@@ -35,7 +35,7 @@ const I18N = {
     notes: 'Notlar', photos: 'Görseller', camera: 'Kamera', gallery: 'Galeri',
     bought: 'Alındı', done: 'Tamamlandı', open_map: 'Haritada aç', call: 'Ara', share: 'Paylaş',
     added_by: 'Ekleyen: {name} · {date}', updated_by: 'Son düzenleyen: {name} · {date}',
-    only_admin: 'Silme işlemini sadece ana telefon yapabilir.',
+    only_admin: 'Silmek için tam yetki gerekir. Ana cihazdan yetki isteyin.',
     need_title: 'Lütfen bir ad yazın.', need_when: 'Lütfen tarih ve saat seçin.',
     today: 'Bugün', tomorrow: 'Yarın', undated_tasks: 'Tarihsiz görevler', to_buy: '{n} ürün alınacak',
     empty_agenda: 'Yaklaşan bir şey yok. Randevu, ziyaret, alışveriş veya görev ekleyin.',
@@ -127,7 +127,7 @@ const I18N = {
     notes: 'Notes', photos: 'Pictures', camera: 'Camera', gallery: 'Gallery',
     bought: 'Bought', done: 'Done', open_map: 'Open in maps', call: 'Call', share: 'Share',
     added_by: 'Added by {name} · {date}', updated_by: 'Last edited by {name} · {date}',
-    only_admin: 'Only the main phone can delete.',
+    only_admin: 'Deleting requires full access. Ask the main device to grant access.',
     need_title: 'Please enter a name.', need_when: 'Please pick a date and time.',
     today: 'Today', tomorrow: 'Tomorrow', undated_tasks: 'Tasks without a date', to_buy: '{n} items to buy',
     empty_agenda: 'Nothing coming up. Add an appointment, visit, shopping item or task.',
@@ -219,7 +219,7 @@ const I18N = {
     notes: 'ملاحظات', photos: 'الصور', camera: 'الكاميرا', gallery: 'المعرض',
     bought: 'تم الشراء', done: 'تم', open_map: 'فتح في الخريطة', call: 'اتصال', share: 'مشاركة',
     added_by: 'أضافه: {name} · {date}', updated_by: 'آخر تعديل: {name} · {date}',
-    only_admin: 'الحذف متاح للهاتف الرئيسي فقط.',
+    only_admin: 'يتطلّب الحذف صلاحيات كاملة. اطلبها من مسؤول الجهاز الرئيسي.',
     need_title: 'يرجى كتابة اسم.', need_when: 'يرجى اختيار التاريخ والوقت.',
     today: 'اليوم', tomorrow: 'غداً', undated_tasks: 'مهام بدون تاريخ', to_buy: '{n} أغراض للشراء',
     empty_agenda: 'لا يوجد شيء قادم. أضف موعداً أو زيارة أو غرضاً للشراء أو مهمة.',
@@ -439,3 +439,58 @@ Object.assign(I18N.ar, {
 Object.assign(I18N.tr, { week_plan: 'Önümüzdeki 7 gün', week_person: 'Aile üyesi', week_empty: 'Bu hafta planlanmış kayıt yok.' });
 Object.assign(I18N.en, { week_plan: 'Next 7 days', week_person: 'Family member', week_empty: 'Nothing is scheduled this week.' });
 Object.assign(I18N.ar, { week_plan: 'الأيام السبعة المقبلة', week_person: 'فرد العائلة', week_empty: 'لا توجد مواعيد مجدولة هذا الأسبوع.' });
+
+Object.assign(I18N.tr, {
+  tab_agenda: 'Bugün', quick_task: 'Bugün için görev ekle',
+  today_overdue: 'Geciken görevler', today_tasks: 'Bugünün görevleri', today_payments: 'Yaklaşan ödemeler',
+  today_no_tasks: 'Açık görev yok.', today_no_payments: 'Yaklaşan ödeme yok.', today_more: 'Diğer ajanda kayıtları',
+  undo_action: 'Geri al', undo_dismiss: 'Geri alma bildirimini kapat',
+  undo_completed: 'Tamamlandı · {name}', undo_deleted: 'Arşive alındı · {name}', undo_deleted_many: '{n} kayıt arşive alındı',
+  undo_changed: 'Görev başka bir işlemde değişti. Güncel kayıt korundu.',
+  archive_preview: 'Önizle', archive_local: 'Bu cihaz', archive_restore_copy: 'Kopyayı geri yükle',
+  archive_copy_help: 'Bu kayıt ayrı bir kopya olarak geri yüklenir. Varsa güncel kayıt korunur.',
+  archive_missing_photos: 'Bazı fotoğraflar bu cihazda yok.', archive_restored: 'Kopya geri yüklendi.',
+  archive_save_failed: 'Kopya kaydedilemedi. Arşivdeki kayıt duruyor. Yeniden deneyin.',
+  sync_pending_batch: 'Gönderim bekleniyor', sync_offline_status: 'Bulut bağlantısı yok', sync_role_status: 'Bulut erişimi reddedildi',
+  sync_retry_hint: 'Ayarlar’da «Şimdi eşle» düğmesini kullanın.', sync_cloud_hint: 'İnternet bağlantısını kontrol edin veya Wi-Fi eşitlemesini kullanın.',
+  sync_role_hint: 'Ana cihazdan aile üyeliğinizi ve bu işlem için gereken izinleri denetlemesini isteyin.',
+  sync_receipt_hint: 'Alıcı cihazda Ajandam’ı açın ve eşitleyin.', sync_no_recipient_hint: 'Onay almak için başka bir cihazı aileye ekleyin.',
+  sync_wifi_status: 'Eşli cihaza ulaşılamıyor', sync_wifi_hint: 'İki cihazı aynı Wi-Fi ağına bağlayın ve Wi-Fi eşitlemesini yeniden deneyin.',
+  sync_wifi_access: 'Wi-Fi eşleştirmesini kontrol edin', sync_wifi_pair: 'İki cihazda da aynı aileyi kullanın ve güncel QR koduyla yeniden eşleştirin.'
+});
+Object.assign(I18N.en, {
+  tab_agenda: 'Today', quick_task: 'Add a task for today',
+  today_overdue: 'Overdue tasks', today_tasks: 'Tasks today', today_payments: 'Upcoming payments',
+  today_no_tasks: 'No open tasks.', today_no_payments: 'No upcoming payments.', today_more: 'More agenda items',
+  undo_action: 'Undo', undo_dismiss: 'Dismiss undo notice',
+  undo_completed: 'Completed · {name}', undo_deleted: 'Archived · {name}', undo_deleted_many: '{n} records archived',
+  undo_changed: 'The task changed since this action. The current record was kept.',
+  archive_preview: 'Preview', archive_local: 'This device', archive_restore_copy: 'Restore copy',
+  archive_copy_help: 'This restores a separate copy and keeps any current record.',
+  archive_missing_photos: 'Some photos are unavailable on this device.', archive_restored: 'Copy restored.',
+  archive_save_failed: 'The copy could not be saved. The snapshot is still in the archive. Try again.',
+  sync_pending_batch: 'Waiting to send', sync_offline_status: 'Cloud connection unavailable', sync_role_status: 'Cloud access denied',
+  sync_retry_hint: 'Select Sync now in Settings.', sync_cloud_hint: 'Check your internet connection or use Wi-Fi sync.',
+  sync_role_hint: 'Ask the main device to check your family membership and permissions for this action.',
+  sync_receipt_hint: 'Open Ajandam on the receiving device and sync.', sync_no_recipient_hint: 'Add another device to your family to get a receipt.',
+  sync_wifi_status: 'Paired device unreachable', sync_wifi_hint: 'Connect both devices to the same Wi-Fi network and retry Wi-Fi sync.',
+  sync_wifi_access: 'Check Wi-Fi pairing', sync_wifi_pair: 'Use the same family on both devices and pair again with the current QR code.'
+});
+Object.assign(I18N.ar, {
+  tab_agenda: 'اليوم', quick_task: 'أضف مهمة لليوم',
+  today_overdue: 'المهام المتأخرة', today_tasks: 'مهام اليوم', today_payments: 'الدفعات القادمة',
+  today_no_tasks: 'لا توجد مهام مفتوحة.', today_no_payments: 'لا توجد دفعات قادمة.', today_more: 'المزيد من سجلات الأجندة',
+  undo_action: 'تراجع', undo_dismiss: 'إغلاق إشعار التراجع',
+  undo_completed: 'اكتملت · {name}', undo_deleted: 'أُرشف · {name}', undo_deleted_many: 'أُرشف {n} من السجلات',
+  undo_changed: 'تغيّرت المهمة بعد هذا الإجراء. احتُفظ بالسجل الحالي.',
+  archive_preview: 'معاينة', archive_local: 'هذا الجهاز', archive_restore_copy: 'استعادة نسخة',
+  archive_copy_help: 'ستُستعاد نسخة مستقلة مع الاحتفاظ بأي سجل حالي.',
+  archive_missing_photos: 'بعض الصور غير متاحة على هذا الجهاز.', archive_restored: 'تمت استعادة النسخة.',
+  archive_save_failed: 'تعذّر حفظ النسخة. ما زال السجل في الأرشيف. حاول مرة أخرى.',
+  sync_pending_batch: 'بانتظار الإرسال', sync_offline_status: 'الاتصال بالسحابة غير متاح', sync_role_status: 'رُفض الوصول إلى السحابة',
+  sync_retry_hint: 'اختر «زامن الآن» في الإعدادات.', sync_cloud_hint: 'تحقّق من اتصال الإنترنت أو استخدم المزامنة عبر Wi-Fi.',
+  sync_role_hint: 'اطلب من مسؤول الجهاز الرئيسي التحقّق من عضويتك في العائلة وصلاحياتك لهذا الإجراء.',
+  sync_receipt_hint: 'افتح Ajandam على الجهاز المستلِم وشغّل المزامنة.', sync_no_recipient_hint: 'أضف جهازًا آخر إلى العائلة لتلقي تأكيد الاستلام.',
+  sync_wifi_status: 'يتعذّر الوصول إلى الجهاز المقترن', sync_wifi_hint: 'صِل الجهازين بشبكة Wi-Fi نفسها وأعِد محاولة المزامنة.',
+  sync_wifi_access: 'تحقّق من الاقتران عبر Wi-Fi', sync_wifi_pair: 'استخدم العائلة نفسها على الجهازين وأعِد الاقتران برمز QR الحالي.'
+});

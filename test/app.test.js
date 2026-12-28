@@ -65,6 +65,168 @@ test('Cloud status waits for the recipient to report the exact sent batch', () =
   assert.strictEqual(ctx.cloudDelivered(phone), false);
 });
 
+function agendaFixture() {
+  const bridge = {
+    uid: () => 'owner', photoUrl: id => id === 'photo' ? 'file:///photo.jpg' : '',
+    deletePhotoLocal: () => assert.fail('an archived photo was deleted'),
+    save: data => { bridge.saved = JSON.parse(data); }, toast() {}
+  };
+  const ctx = vm.createContext({
+    console, Android: bridge, document: { addEventListener() {}, querySelector: () => null }, navigator: { onLine: true },
+    addEventListener() {}, setTimeout() {}, clearTimeout() {}, tx: value => value, txPrefetchAll() {}
+  });
+  ctx.window = ctx;
+  const run = script => vm.runInContext(script, ctx);
+  run(R('www/i18n.js'));
+  run(R('www/lan.js'));
+  run(R('www/app.js').split('\nLanCore.init(')[0]);
+  run(`
+    render = () => {};
+    renderSyncDot = () => {};
+    checkNotify = () => {};
+    seedTaskClasses = () => {};
+    S.settings.lang = 'en';
+    S.me = { id: 'my-device', name: 'Owner' };
+  `);
+  return { run, bridge, ctx };
+}
+
+test('Completing and undoing a task keeps edits made after completion', () => {
+  const { run } = agendaFixture();
+  run(`
+    const task = putDoc({ ...newDoc('task'), title: 'Call' });
+    const completed = { ...task };
+    setDone(completed, true);
+    putDoc(completed);
+    offerCompletionUndo(completed);
+    putDoc({ ...completed, notes: 'New note' });
+  `);
+  assert.match(run('undoBar()'), /Completed · Call.*<\/span>/);
+  run('undoChange()');
+  assert.equal(run('S.docs[task.id].done'), false);
+  assert.equal(run('S.docs[task.id].notes'), 'New note');
+  assert.equal(run('S.docs[task.id].doneAt'), undefined);
+});
+
+test('Delete undo survives a cloud commit in flight and Wi-Fi deletion of the original ID', async () => {
+  const { run, ctx, bridge } = agendaFixture();
+  let releaseCommit;
+  ctx.heldCommit = new Promise(resolve => { releaseCommit = resolve; });
+  run(`
+    S.sync = { ...S.sync, enabled: true, uid: 'owner', adminUid: 'owner', fid: 'test' };
+    const task = putDoc({ ...newDoc('task'), title: 'Keep', photos: ['photo'] });
+    const peer = { docs: { [task.id]: task }, dels: {} };
+    deleteWithUndo([task.id]);
+    fsCommit = writes => { firstWrites = writes; return heldCommit; };
+    let firstWrites;
+    fsListAll = async () => [];
+    nat = async name => ({ status: name === 'uploadPhoto' ? 200 : 404 });
+  `);
+  assert.match(run('undoBar()'), /Archived · Keep/);
+  const inflight = run('syncNow()');
+  assert.equal(run('firstWrites.length'), 1);
+  assert.equal(run("firstWrites[0].delete.endsWith('/' + task.id)"), true);
+  run('undoChange(); const restored = Object.values(S.docs)[0];');
+  assert.notEqual(run('restored.id'), run('task.id'));
+  assert.equal(Object.values(bridge.saved.docs)[0].title, 'Keep');
+  assert.equal(run('S.delQ.includes(task.id)'), true);
+  assert.equal(run('S.photoUp.includes("photo")'), true);
+  releaseCommit({ status: 200 });
+  await inflight;
+  assert.equal(run('S.delQ.length'), 0);
+  assert.equal(run('S.dirty[restored.id]'), 1);
+  assert.equal(run('S.docs[restored.id].photos[0]'), 'photo');
+  assert.equal(run(`
+    const merged = LanCore.merge({ docs: S.docs, dels: S.lanDel }, peer);
+    !merged.docs[task.id] && merged.docs[restored.id].title === 'Keep'
+  `), true);
+  assert.equal(run('LanCore.merge({ docs: peer.docs, dels: S.lanDel }, peer).docs[task.id]'), undefined);
+});
+
+test('A failed restore keeps the archive and pending full-access deletion available for retry', () => {
+  const { run, bridge } = agendaFixture();
+  run(`
+    Object.assign(S.sync, { enabled: true, uid: 'delegate', adminUid: 'owner', admins: ['delegate'] });
+    const task = putDoc({ ...newDoc('task'), title: 'Retry' });
+    deleteWithUndo([task.id]);
+  `);
+  const save = bridge.save;
+  bridge.save = () => false;
+  run('undoChange()');
+  assert.equal(run('Object.keys(S.docs).length'), 0);
+  assert.equal(run('S.arsiv.length'), 1);
+  assert.equal(run('S.tomb[task.id].del'), true);
+  assert.match(run('undoBar()'), /Archived · Retry/);
+  bridge.save = save;
+  run('undoChange()');
+  assert.equal(run('Object.values(S.docs)[0].title'), 'Retry');
+  assert.equal(run('S.arsiv.length'), 0);
+  assert.equal(run('S.tomb[task.id].del'), true);
+});
+
+test('Archive preview and restore keep the chosen snapshot and current version distinct', () => {
+  const { run } = agendaFixture();
+  run(`
+    const live = putDoc({ ...newDoc('task'), title: 'Current', notes: 'new', photos: ['photo'] });
+    backupDoc({ ...live, title: '<Old>', notes: 'old note', del: true, delBy: 'other' }, 'cloud');
+    const chosen = S.lanBackup[0];
+    const key = archiveKey(chosen);
+    backupDoc({ ...live, title: 'Different' }, 'lan');
+    let preview;
+    openModal = html => { preview = html; };
+    previewArchive('lanBackup', S.lanBackup.find(entry => archiveKeys.get(entry) === key));
+  `);
+  assert.match(run('preview'), /&lt;Old&gt;.*old note/s);
+  assert.equal(run('S.lanBackup.length'), 2);
+  assert.equal(run("restoreFrom('lanBackup', chosen)"), true);
+  assert.equal(run("restoreFrom('lanBackup', chosen)"), false);
+  assert.equal(run('S.docs[live.id].title'), 'Current');
+  assert.equal(run('S.lanBackup[0].d.title'), 'Different');
+  assert.equal(run("Object.values(S.docs).find(d => d.id !== live.id).del"), undefined);
+  run("removeUnusedPhoto('photo', live.id)");
+  assert.equal(run('S.photoDel.length'), 0);
+});
+
+test('Today orders its priorities with a weekly plan and adds a trimmed task for the current day', () => {
+  const { run } = agendaFixture();
+  run(`
+    const today = dayKey(Date.now());
+    putDoc({ ...newDoc('task'), title: 'Late task', when: today - 1 });
+    putDoc({ ...newDoc('task'), title: 'Done task', when: today, done: true });
+    putDoc({ kind: 'net', name: 'Payment plan', until: today + 5 * 86400000 });
+  `);
+  assert.equal(run("addQuickTask('   ')"), false);
+  assert.equal(run("addQuickTask('  New task  ')"), true);
+  assert.equal(run("dayKey(docs('task').find(d => d.title === 'New task').when)"), run('today'));
+  const html = run('agendaBody()');
+  assert.match(html, /Overdue tasks.*Late task.*Tasks today.*New task.*Upcoming payments.*Payment plan.*Next 7 days.*More agenda items.*Done task/s);
+  for (const lang of ['tr', 'en', 'ar']) {
+    run(`S.settings.lang = '${lang}'`);
+    assert.match(run('quickTaskForm()'), /enterkeyhint="done"/);
+    assert.doesNotMatch(run('agendaBody()'), /today_overdue|today_payments|today_no_tasks/);
+  }
+});
+
+test('Localized sync guidance distinguishes pending work, permission, connectivity and device receipts', () => {
+  const { run } = agendaFixture();
+  run(`
+    const peer = { uid: 'phone', id: 'phone-test', name: 'Phone', received: {} };
+    Object.assign(S.sync, { enabled: true, uid: 'owner', sentBatch: 'sent', members: [peer] });
+  `);
+  for (const lang of ['tr', 'en', 'ar']) {
+    run(`S.settings.lang = '${lang}'; S.dirty = { new: 1 };`);
+    assert.equal(run('syncHeadline()'), run("t('sync_pending', {n: 1})"));
+    run("S.sync.lastError = 'HTTP 403'; S.sync.lastErrorStatus = 403");
+    assert.equal(run('syncStatus().hint'), run("t('sync_role_hint')"));
+    run('navigator.onLine = false');
+    assert.equal(run('syncStatus().hint'), run("t('sync_cloud_hint')"));
+    run("navigator.onLine = true; S.sync.lastError = ''; S.dirty = {}; peer.received.owner = 'old'");
+    assert.equal(run('syncStatus().hint'), run("t('sync_receipt_hint')"));
+    run("peer.received.owner = 'sent'");
+    assert.equal(run('syncHeadline()'), run("t('sync_arrived', {name: deviceLabel(peer)})"));
+  }
+});
+
 test('tek semver sürüm: desktop/package.json = www/surum.js = build.gradle = package.json', () => {
   assert.match(desk.version, /^\d+\.\d+\.\d+$/);
   assert.strictEqual(desk.name, 'aile-ajandasi', 'name DEĞİŞMEZ (veri yeri)');
@@ -172,8 +334,9 @@ test('Wi-Fi birleştirme: çakışmada eski hal yedeğe, uzak silme arşive (kal
 
 test('eski kanal köprüsü: paket yeni arayüz + yeni main.js içerir, eski güncelleyicilerle uyumlu', () => {
   const out = fs.mkdtempSync(path.join(require('os').tmpdir(), 'aj-kopru-'));
-  const r = spawnSync('python3', [path.join(ROOT, 'tools/kopru.py'), '--dry-run', '--out', out], { encoding: 'utf8' });
-  assert.strictEqual(r.status, 0, r.stderr);
+  const python = process.env.AJANDAM_TEST_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const r = spawnSync(python, [path.join(ROOT, 'tools/kopru.py'), '--dry-run', '--out', out], { encoding: 'utf8', windowsHide: true });
+  assert.strictEqual(r.status, 0, r.error?.message || r.stderr);
   const man = JSON.parse(fs.readFileSync(path.join(out, 'upd_latest.json'), 'utf8'));
   assert.ok(man.code > 39, 'eski karşılaştırma (code > 39) yeni sürümü görür');
   const b = JSON.parse(require('zlib').gunzipSync(fs.readFileSync(path.join(out, man.file))).toString('utf8'));
@@ -192,7 +355,7 @@ test('tüm arayüz, ana süreç ve araç dosyaları sözdizimi olarak geçerli; 
   for (const old of ['www/kullanim.js', 'www/kullanim-baslat.js', 'www/duyuru.js', 'www/duyuru-baslat.js']) assert.ok(!fs.existsSync(path.join(ROOT, old)), old + ' çekirdekle değişti');
   const main = R('desktop/main.js');
   assert.ok(!/async function doApply|updateApply: \(\) =>/.test(main), 'eski raw güncelleyici (masaüstü) kaldırıldı');
-  assert.match(main, /fc\.install\(win, \{ channel: PORTABLE \? 'win-setup' : 'win-app' \}\)/);
+  assert.match(main, /fc\.install\(win, \{ channel: PORTABLE \? 'win-setup' : 'win-app'/);
   const app = R('www/app.js');
   assert.ok(!/function checkUpdate|function doUpdate|function sendContact/.test(app), 'eski güncelleme / iletişim kodu kaldırıldı');
   assert.match(R('android/app/src/main/java/com/ajandam/app/MainActivity.java'), /new FcBridge\(this\), "AndroidBridge"/);

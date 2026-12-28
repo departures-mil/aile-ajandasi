@@ -406,19 +406,22 @@ function showWindow() {
 }
 
 function createWindow() {
+  const hiddenSmoke = process.env.AJANDAM_SMOKE === '1' && process.env.AJANDAM_SMOKE_HIDDEN === '1';
   const base = {
     width: 1100, height: 820, minWidth: 360, minHeight: 560, show: false,
     title: 'Ajandam', icon: ICON, autoHideMenuBar: true, backgroundColor: '#070b14',
     // contextIsolation kapalı (eski köprü window.Android ile aynı); preload fcHost'u doğrudan window'a koyar
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: false, nodeIntegration: false, sandbox: false, backgroundThrottling: false, spellcheck: false }
   };
-  win = new BrowserWindow(fc ? fc.windowOptions(base) : Object.assign(base, { fullscreen: true }));
+  const options = fc ? fc.windowOptions(base) : Object.assign(base, { fullscreen: true });
+  if (hiddenSmoke) options.fullscreen = false;
+  win = new BrowserWindow(options);
   win.setMenuBarVisibility(false);
   if (fc) {
     // Kurulu: app.asar yaması / tam dosya. Taşınabilir: kurulum programına geçiş (win-setup) — bkz. portableSetup()
-    fc.install(win, { channel: PORTABLE ? 'win-setup' : 'win-app' });
+    fc.install(win, { channel: PORTABLE ? 'win-setup' : 'win-app', ...(hiddenSmoke ? { show: false } : {}) });
     if (PORTABLE) portableSetup();
-  } else {
+  } else if (!hiddenSmoke) {
     win.once('ready-to-show', () => { win.setFullScreen(true); win.show(); });
   }
   win.loadFile(path.join(__dirname, 'www', 'index.html'));
@@ -483,9 +486,10 @@ function smoke() {
           version: window.APP_RELEASE && APP_RELEASE.version, scheme: document.documentElement.dataset.scheme,
           topbar: !!document.querySelector('#topbar .topbar-actions'), winBtns: document.querySelectorAll('#topbar .win-controls button').length,
           updateBtn: !!document.querySelector('#topbar .update-act'), tabs: document.querySelectorAll('#app .tab').length,
+          today: !!document.querySelector('.today-overview #weekPerson'), quickEntry: !!document.querySelector('#quick-task-form input[enterkeyhint="done"]'),
           channel: window.fcHost && fcHost.update && fcHost.update.channel, docs: typeof S !== 'undefined' ? Object.keys(S.docs).length : -1, arsiv: typeof S !== 'undefined' ? (S.arsiv || []).length : -1, portable: !!(window.Kabuk && Kabuk.portable), migrated: !!(window.Kabuk && Kabuk.info && Kabuk.info.migrated), modal: (document.querySelector('.modal h2') || {}).textContent || '', title: document.title, errors: (window.__ajErrors || []).slice(0, 5)
         })`);
-        r.fullscreen = win.isFullScreen(); r.appVersion = app.getVersion(); r.mode = MODE; r.data = DATA;
+        r.fullscreen = win.isFullScreen(); r.visible = win.isVisible(); r.appVersion = app.getVersion(); r.mode = MODE; r.data = DATA;
         r.errors = r.errors.concat(consoleErrors.filter(m => !/net::|Failed to load resource|ERR_/.test(m)));
         clearTimeout(fail);
         out(Object.assign({ ok: r.fc && r.host === 'electron' && r.topbar && r.tabs > 0 && !r.errors.length }, r));
