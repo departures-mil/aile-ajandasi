@@ -1,5 +1,5 @@
 {
-  "tr": "Bugün ekranında geciken görevleri, bugünün görevlerini ve yaklaşan ödemeleri görün. Tek satırda görev ekleyin, tamamlama ve silmeyi geri alın, arşivden bir kopyayı önizleyip geri yükleyin. Eşitleme durumu, cihaz onayı ve bağlantı sorunlarında ne yapacağınızı gösterir.",
-  "en": "See overdue tasks, tasks today and upcoming payments in Today. Add a task in one line, undo task completion or deletion, and preview and restore an archive copy. Sync messages explain what to do when a device receipt or connection is pending.",
-  "ar": "اطّلع على المهام المتأخرة ومهام اليوم والدفعات القادمة في شاشة اليوم. أضف مهمة في سطر واحد وتراجع عن إكمالها أو حذفها، وعاين نسخة من الأرشيف واستعدها. توضّح رسائل المزامنة ما يمكنك فعله عند انتظار تأكيد جهاز أو تعذّر الاتصال."
+  "tr": "Ajandam Android'de tam ekran açılır. Sistem çubuklarını geçici olarak göstermek için ekranın kenarından kaydırın. Metin alanlarında ekran klavyesini kullanabilirsiniz.",
+  "en": "Ajandam opens in fullscreen on Android. Swipe from the edge to reveal the system bars temporarily. You can use the on-screen keyboard in text fields.",
+  "ar": "يفتح Ajandam بملء الشاشة على Android. اسحب من حافة الشاشة لإظهار أشرطة النظام مؤقتًا. يمكنك استخدام لوحة المفاتيح على الشاشة في حقول النص."
 }
