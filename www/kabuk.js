@@ -191,12 +191,15 @@
 
   /* ---------- üst çubuk ---------- */
   var tb = null, lastSync = null;
+  var searchLabels = { tr: 'Ara', en: 'Search', ar: 'بحث' };
+  var toolbarLabels = { tr: 'Üst şerit', en: 'Top bar', ar: 'الشريط العلوي' };
+  var hiddenActions = FC.storage.get('aj.topbarHidden', []);
+  if (!Array.isArray(hiddenActions)) hiddenActions = [];
   function searchBtn() {
-    var labels = { tr: 'Ara', en: 'Search', ar: 'بحث' };
     var b = ui.el('button.btn.small.top-act.aj-search', { type: 'button', 'aria-controls': 'app' });
     ui.icons.ajSearch = '<circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/>';
     function draw() {
-      var label = FC.i18n.pick(labels);
+      var label = FC.i18n.pick(searchLabels);
       b.innerHTML = ui.icon('ajSearch') + '<span class="top-act-label">' + ui.esc(label) + '</span>';
       b.title = label;
       b.setAttribute('aria-label', label);
@@ -208,11 +211,67 @@
   function settingsBtn() {
     var b = ui.el('button.btn.small.top-act.aj-settings', { type: 'button' });
     function draw() { b.innerHTML = ui.icon('cog') + '<span class="top-act-label">' + ui.esc(T('aj.settings')) + '</span>'; b.title = T('aj.settings'); b.setAttribute('aria-label', T('aj.settings')); }
-    b.addEventListener('click', function () {
-      if (typeof push === 'function' && typeof window.__ajTop === 'function' && window.__ajTop() !== 'settings') push({ type: 'settings' });
-    });
+    b.addEventListener('click', openAppSettings);
     draw(); FC.i18n.onChange(draw);
     return b;
+  }
+  function openAppSettings() {
+    if (window.__ajTop() !== 'settings') push({ type: 'settings' });
+  }
+  var toolbarActions = [
+    ['announcements', '.ann-btn', 'fc.ann.title'],
+    ['search', '.aj-search', searchLabels],
+    ['settings', '.aj-settings', 'aj.settings'],
+    ['assistant', '.agent-btn', 'fc.agent.title'],
+    ['sync', '.sync-act', 'fc.sync'],
+    ['connection', '.lan-act', 'fc.lan'],
+    ['update', '.top-act-wrap', 'fc.update'],
+    ['theme', '.theme-btn', 'fc.theme.toggle'],
+    ['minimize', '[data-win="minimize"]', 'fc.win.minimize'],
+    ['half', '[data-win="half"]', 'fc.win.half'],
+    ['fullscreen', '[data-win="fullscreen"]', 'fc.win.fullscreen'],
+    ['close', '[data-win="close"]', 'fc.win.close']
+  ];
+  FC.i18n.langs.forEach(function (lang) {
+    toolbarActions.push(['lang-' + lang, '.lang-btn[data-lang="' + lang + '"]', { tr: FC.i18n.names[lang], en: FC.i18n.names[lang], ar: FC.i18n.names[lang] }]);
+  });
+  var mountedActions = [];
+  function applyToolbar() {
+    mountedActions.forEach(function (action) { action.el.hidden = hiddenActions.includes(action.id); });
+    var langs = tb.el.querySelector('.lang-switch');
+    if (langs) langs.hidden = !langs.querySelector('button:not([hidden])');
+    var windows = tb.el.querySelector('.win-controls');
+    if (windows) {
+      windows.hidden = !windows.querySelector('button:not([hidden])');
+      tb.el.querySelector('.topbar-sep').hidden = windows.hidden;
+    }
+    document.documentElement.classList.toggle('aj-settings-off-bar', hiddenActions.includes('settings'));
+    measure();
+  }
+  function toolbarCard() {
+    var card = ui.card({ key: 'aj-topbar', title: FC.i18n.pick(toolbarLabels), icon: 'cog' });
+    var options = ui.el('div.aj-toolbar-options');
+    card.appendChild(options);
+    var redraws = [];
+    mountedActions.forEach(function (action) {
+      var box = ui.el('input', { type: 'checkbox' });
+      box.checked = !hiddenActions.includes(action.id);
+      var label = ui.el('span');
+      options.appendChild(ui.el('label.switch', { 'data-aj-toolbar': action.id }, [box, label]));
+      redraws.push(function () { label.textContent = typeof action.label === 'string' ? T(action.label) : FC.i18n.pick(action.label); });
+      box.addEventListener('change', function () {
+        hiddenActions = hiddenActions.filter(function (id) { return id !== action.id; });
+        if (!box.checked) hiddenActions.push(action.id);
+        FC.storage.set('aj.topbarHidden', hiddenActions);
+        applyToolbar();
+      });
+    });
+    function draw() {
+      card.querySelector('.card-title span').textContent = FC.i18n.pick(toolbarLabels);
+      redraws.forEach(function (redraw) { redraw(); });
+    }
+    draw(); FC.i18n.onChange(draw);
+    return card;
   }
   function topbar() {
     var bar = document.getElementById('topbar'); if (!bar || tb) return;
@@ -222,6 +281,14 @@
       sync: { state: 'off', onClick: function (st) { if (typeof S !== 'undefined' && S.sync.enabled) syncNow(); else { ui.toast(T('aj.syncSetup'), 'info'); if (typeof push === 'function' && window.__ajTop() !== 'settings') push({ type: 'settings' }); } } },
       lan: { state: 'off', onClick: function () { if (window.LanCore) LanCore.open(); } }
     });
+    toolbarActions.forEach(function (entry) {
+      var el = tb.el.querySelector(entry[1]);
+      if (el) {
+        el.dataset.ajAction = entry[0];
+        mountedActions.push({ id: entry[0], el: el, label: entry[2] });
+      }
+    });
+    applyToolbar();
     if (lastSync) tb.setSync(lastSync[0], lastSync[1]);
     measure();
     if (window.ResizeObserver) new ResizeObserver(measure).observe(bar);
@@ -261,7 +328,7 @@
     if (!host) return;
     if (!grid) {
       grid = ui.el('div.settings-grid.aj-core');
-      var cards = [];
+      var cards = [toolbarCard()];
       if (DESK && INFO && INFO.mode === 'installed' && typeof A.importLegacy === 'function') cards.push(legacyCard());
       if (window.FCYZ && FCYZ.available()) { // çevrimdışı yapay zekâ: internetsiz çeviri paketleri
         var yz = document.createElement('div'), lg = document.documentElement.lang || 'tr';

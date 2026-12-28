@@ -682,7 +682,9 @@ function render() {
   app().innerHTML = `
     <main class="content ${ui.tab === 'elec' && elecItems().length ? 'withdock' : ''}" id="main">${undoBar()}${renderTab()}</main>
     ${ui.tab === 'elec' && elecItems().length ? elecDock() : `<button class="fab" data-act="add" aria-label="${esc(t('add'))}">＋</button>`}
-    <nav class="tabs">${tabs.map(([k, ic, l]) => `<button class="tab ${ui.tab === k ? 'on' : ''}" data-tab="${k}"><span>${ic}</span><small>${esc(l)}</small></button>`).join('')}</nav>`;
+    <nav class="tabs">${tabs.map(([k, ic, l]) => `<button class="tab ${ui.tab === k ? 'on' : ''}" data-tab="${k}"><span>${ic}</span><small>${esc(l)}</small></button>`).join('')}
+      <button type="button" class="tab aj-settings-nav" data-act="settings" aria-label="${esc(t('settings'))}"><span aria-hidden="true">⚙️</span><small>${esc(t('settings'))}</small></button>
+    </nav>`;
   renderSyncDot();
   // Sayaç okuma paneli: tam sekme çubuğunun üstünde dursun, içerik de altında kalmasın
   const dock = $('.elecdock'), tb = $('.tabs'), mn = $('#main');

@@ -485,7 +485,7 @@ function smoke() {
           fc: !!(window.FC && FC.updater && FC.topbar), host: window.FC && FC.host.kind, fcHost: !!window.fcHost, android: !!window.Android,
           version: window.APP_RELEASE && APP_RELEASE.version, scheme: document.documentElement.dataset.scheme,
           topbar: !!document.querySelector('#topbar .topbar-actions'), winBtns: document.querySelectorAll('#topbar .win-controls button').length,
-          updateBtn: !!document.querySelector('#topbar .update-act'), tabs: document.querySelectorAll('#app .tab').length,
+          updateBtn: !!document.querySelector('#topbar .update-act'), tabs: document.querySelectorAll('#app .tab[data-tab]').length,
           today: !!document.querySelector('.today-overview #weekPerson'), quickEntry: !!document.querySelector('#quick-task-form input[enterkeyhint="done"]'),
           channel: window.fcHost && fcHost.update && fcHost.update.channel, docs: typeof S !== 'undefined' ? Object.keys(S.docs).length : -1, arsiv: typeof S !== 'undefined' ? (S.arsiv || []).length : -1, portable: !!(window.Kabuk && Kabuk.portable), migrated: !!(window.Kabuk && Kabuk.info && Kabuk.info.migrated), modal: (document.querySelector('.modal h2') || {}).textContent || '', title: document.title, errors: (window.__ajErrors || []).slice(0, 5)
         })`);
