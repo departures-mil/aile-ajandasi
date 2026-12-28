@@ -191,6 +191,20 @@
 
   /* ---------- üst çubuk ---------- */
   var tb = null, lastSync = null;
+  function searchBtn() {
+    var labels = { tr: 'Ara', en: 'Search', ar: 'بحث' };
+    var b = ui.el('button.btn.small.top-act.aj-search', { type: 'button', 'aria-controls': 'app' });
+    ui.icons.ajSearch = '<circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/>';
+    function draw() {
+      var label = FC.i18n.pick(labels);
+      b.innerHTML = ui.icon('ajSearch') + '<span class="top-act-label">' + ui.esc(label) + '</span>';
+      b.title = label;
+      b.setAttribute('aria-label', label);
+    }
+    b.addEventListener('click', focusAppSearch);
+    draw(); FC.i18n.onChange(draw);
+    return b;
+  }
   function settingsBtn() {
     var b = ui.el('button.btn.small.top-act.aj-settings', { type: 'button' });
     function draw() { b.innerHTML = ui.icon('cog') + '<span class="top-act-label">' + ui.esc(T('aj.settings')) + '</span>'; b.title = T('aj.settings'); b.setAttribute('aria-label', T('aj.settings')); }
@@ -204,7 +218,7 @@
     var bar = document.getElementById('topbar'); if (!bar || tb) return;
     var vb = document.getElementById('verBadge'); if (vb) vb.textContent = 'v' + VER;
     tb = FC.topbar.mount(bar, {
-      before: [ui.el('span', { id: 'aj-sync-status', role: 'status', text: syncHeadline() }), FC.announcements.button(), settingsBtn()],
+      before: [ui.el('span', { id: 'aj-sync-status', role: 'status', text: syncHeadline() }), FC.announcements.button(), searchBtn(), settingsBtn()],
       sync: { state: 'off', onClick: function (st) { if (typeof S !== 'undefined' && S.sync.enabled) syncNow(); else { ui.toast(T('aj.syncSetup'), 'info'); if (typeof push === 'function' && window.__ajTop() !== 'settings') push({ type: 'settings' }); } } },
       lan: { state: 'off', onClick: function () { if (window.LanCore) LanCore.open(); } }
     });

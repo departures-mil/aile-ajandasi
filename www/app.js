@@ -668,6 +668,8 @@ function applyLang() {
 
 function render() {
   const top = ui.stack[ui.stack.length - 1];
+  const search = $('.aj-search');
+  if (search) search.disabled = !!top && (top.type !== 'settings' || ui.stack.length !== 1);
   if (top) { renderScreen(top); return; }
   const tabs = [
     ['agenda', '📅', t('tab_agenda')], ['health', '🩺', t('tab_health')], ['visits', '🏠', t('tab_visits')],
@@ -824,6 +826,13 @@ function card(list, opts) { return `<div class="card">${list.map(d => itemRow(d,
 function openFirst(a, b) { return (a.done - b.done) || ((a.when || 9e15) - (b.when || 9e15)); }
 
 /* ---------- Search (main screen) ---------- */
+function focusAppSearch() {
+  if (ui.stack.length === 1 && window.__ajTop() === 'settings') pop();
+  const input = $('#q');
+  if (!input) return;
+  input.scrollIntoView({ block: 'center', inline: 'nearest' });
+  input.focus({ preventScroll: true });
+}
 
 function foldText(s) {
   return String(s || '').toLocaleLowerCase(locale()).normalize('NFD').replace(/[\u0300-\u036f\u064b-\u0652]/g, '').replace(/ı/g, 'i');

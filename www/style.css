@@ -16,16 +16,22 @@ textarea { resize: vertical; }
 #app h1 { font-size: calc(19px * var(--font-scale)); margin: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* üst çubuk (çekirdek) — sayfayla birlikte kaymaz */
-#topbar { position: sticky; top: 0; z-index: 30; padding: 10px 16px; gap: 12px; }
-#topbar .page-title { font-size: calc(20px * var(--font-scale)); display: flex; align-items: center; gap: 8px; }
+#topbar { position: sticky; top: 0; z-index: 30; padding: 10px 16px; gap: 10px 12px; flex-wrap: wrap; }
+#topbar .topbar-title { flex: 0 1 auto; min-width: 0; }
+#topbar .page-title { font-size: calc(20px * var(--font-scale)); display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; white-space: normal; overflow-wrap: anywhere; }
 #topbar .version-badge { margin-inline-start: 0; align-self: center; }
-#aj-sync-status { color: var(--text); font-size: .82em; overflow-wrap: anywhere; max-width: 24rem; align-self: center; }
+#topbar .topbar-actions { flex: 1 1 auto; min-width: 0; justify-content: flex-end; flex-wrap: wrap; gap: 8px; overflow: visible; padding: 0; margin: 0; }
+#topbar .topbar-actions > * { max-width: 100%; }
+#topbar .win-controls { flex-wrap: wrap; }
+#topbar .top-act-wrap { position: static; }
+#topbar .update-float { position: absolute; top: calc(100% + 4px); inset-inline-end: 10px; width: min(300px, calc(100% - 20px)); }
+#topbar #aj-sync-status { color: var(--text); font-size: .82em; overflow-wrap: anywhere; max-width: min(24rem, 100%); align-self: center; }
 #aj-sync-status:empty { display: none; }
 html.fc-host-android #topbar, html.fc-host-browser #topbar { padding: 8px 10px; }
 @media (max-width: 640px) {
   #topbar { flex-wrap: wrap; row-gap: 6px; padding: 8px 10px; }
   #topbar .topbar-title { flex: 1 1 auto; }
-  #topbar .topbar-actions { flex: 1 1 100%; justify-content: flex-end; flex-wrap: wrap; row-gap: 6px; }
+  #topbar .topbar-actions { flex-basis: 100%; }
 }
 /* Klasik şema: 5.6'daki gibi yeşil başlık çubuğu */
 [data-scheme="klasik"] #topbar { color: #fff; border-bottom-color: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -336,12 +342,16 @@ textarea.grow { resize: none; overflow: hidden; line-height: 1.4; min-height: 46
 .maintsum { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
 .tab small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 420px) { .tab small { font-size: calc(9.5px * var(--font-scale)); } .tab span { font-size: calc(18px * var(--font-scale)); } }
-/* telefon: üst çubuk iki satır (başlık · düğmeler), düğmeler küçük */
+/* Dar ekranda denetimler satır atlar. */
 html.fc-host-android .topbar-sep { display: none; }
 @media (max-width: 640px) {
-  #topbar .topbar-actions { gap: 4px; }
+  #topbar .topbar-actions { gap: 8px 4px; }
   #topbar .topbar-actions .icon-btn, #topbar .topbar-actions .top-act { width: 32px; height: 32px; min-width: 32px; padding: 0; }
   #topbar .topbar-actions .top-act-label { display: none; }
+  #topbar .update-act.avail { width: auto; height: auto; min-height: 32px; padding: 4px 8px; }
+  #topbar .update-act.avail .top-act-label { display: inline; white-space: normal; overflow-wrap: anywhere; }
+  #topbar .sync-badge { inset-inline-end: -3px; }
+  #topbar .topbar-sep { display: none; }
   #topbar .win-controls { display: flex; gap: 4px; }
   #topbar .lang-btn { padding: 4px 7px; }
 }

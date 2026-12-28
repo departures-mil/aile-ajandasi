@@ -1,9 +1,9 @@
 /* OTOMATİK: node tools/surum.js (kaynak: desktop/package.json + release-notes.json). Elle düzenlemeyin. */
 window.APP_RELEASE = {
- "version": "5.9.15",
+ "version": "5.9.16",
  "notes": {
-  "tr": "Ajandam Android'de tam ekran açılır. Sistem çubuklarını geçici olarak göstermek için ekranın kenarından kaydırın. Metin alanlarında ekran klavyesini kullanabilirsiniz.",
-  "en": "Ajandam opens in fullscreen on Android. Swipe from the edge to reveal the system bars temporarily. You can use the on-screen keyboard in text fields.",
-  "ar": "يفتح Ajandam بملء الشاشة على Android. اسحب من حافة الشاشة لإظهار أشرطة النظام مؤقتًا. يمكنك استخدام لوحة المفاتيح على الشاشة في حقول النص."
+  "tr": "Falcon Ofis üst şeridinden açık sekmede arama yapabilir veya Ayarlar'dan aramaya dönebilirsiniz. Üst şerit dar ekranlarda denetimleri yeni satıra taşır.",
+  "en": "Search the current tab from the Falcon Ofis top bar or return to search from Settings. The top bar wraps its controls on narrow screens.",
+  "ar": "يمكنك البحث في علامة التبويب الحالية من شريط فالكون أوفيس أو العودة إلى البحث من الإعدادات. تنتقل عناصر الشريط إلى سطر جديد على الشاشات الضيقة."
  }
 };
