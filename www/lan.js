@@ -75,7 +75,25 @@
   let A = null;
   let running = false;
   let linkError = '';
+  let localAccount = null, localUntil = 0, expiry;
+  const account = () => A?.account?.() || '';
+  function preferLocal() {
+    return localAccount === account() && Date.now() < localUntil && meta().auto && meta().live !== false;
+  }
+  function releaseLocal() {
+    if (!localUntil) return;
+    localUntil = 0;
+    clearTimeout(expiry);
+    A?.cloudFallback?.();
+  }
+  function seenLocal() {
+    localAccount = account();
+    localUntil = Date.now() + 16000;
+    clearTimeout(expiry);
+    expiry = setTimeout(releaseLocal, 16000);
+  }
   function setLinkError(key) {
+    if (key) releaseLocal();
     if (key === linkError) return;
     linkError = key;
     A.statusChanged?.();
@@ -212,6 +230,7 @@
         sentEdit = edit;
         if (A.refresh) A.refresh();
       }
+      seenLocal();
       setLinkError('');
     } catch {
       if (!linkError) setLinkError('e_net');
@@ -224,7 +243,10 @@
     let p;
     try { p = JSON.parse(text); } catch (e) { return { ok: false, error: 'json' }; }
     if (p.app !== A.app) return { ok: false, error: 'app' };
-    if (p.op === 'waitRevision') return waitChange(p.since);
+    if (p.op === 'waitRevision') {
+      if (preferLocal()) seenLocal();
+      return waitChange(p.since);
+    }
     const mine = A.account ? A.account() : '';
     if (p.account && mine && p.account !== mine) return { ok: false, error: 'account', account: mine };
     if (p.op === 'ack') {
@@ -246,6 +268,7 @@
       const dev = (p.dev && p.dev.name) || '';
       const m = meta(); m.lastIn = { at: Date.now(), dev }; saveMeta(m);
       rememberPeer(p.dev);
+      seenLocal();
       toast('📶 ' + (dev ? dev + ' ' : '') + tt('from') + ' ✓');
       return { ok: true, v: 1, account: mine, dev: A.device(), state: local, photos, revision };
     } finally { running = false; }
@@ -338,6 +361,7 @@
       } else {
         rememberPeer(j.dev);
       }
+      seenLocal();
       setLinkError('');
       return rep;
     } catch (error) {
@@ -607,7 +631,7 @@
     };
   }
 
-  window.LanCore = { changed, init, open, close, autoTry, merge, canon, parseTarget,
+  window.LanCore = { preferLocal, changed, init, open, close, autoTry, merge, canon, parseTarget,
     linkError: () => linkError,
     devices: () => A ? (meta().devices || []).map(p => ({ ...p, delivered: p.confirmed === version() })) : [],
     available: () => !!(A && has('lanHttp')), busy: () => running };

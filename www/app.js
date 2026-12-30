@@ -374,7 +374,10 @@ let syncTimer = null;
 function scheduleSync() {
   if (!S.sync.enabled) return;
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(syncNow, 1200);
+  syncTimer = setTimeout(() => {
+    // A family can include remote members alongside the local pair.
+    if (S.sync.members.length > 2 || !LanCore.preferLocal()) syncNow();
+  }, 1200);
 }
 
 async function syncNow() {
@@ -3126,6 +3129,7 @@ function lanApply(merged, rep) {
 
 LanCore.init({
   app: 'ajandam',
+  cloudFallback: scheduleSync,
   native: N,
   call: (fn, ...a) => nat(fn, ...a),
   lang: () => S.settings.lang,
