@@ -104,7 +104,7 @@ async function handle(req, res) {
       return send(res, 200, result);
     }
     if (p === '/lan/ping') return send(res, 200, { ok: true, app: cfg.appId, name: os.hostname(), v: 1 });
-    if (p === '/lan/sync' && req.method === 'POST') {
+    if ((p === '/lan/sync' || p === '/lan/scope') && req.method === 'POST') {
       const body = (await readBody(req)).toString('utf8');
       const r = await askRenderer(body);
       return send(res, r && r.ok === false && r.error === 'app' ? 409 : 200, r);

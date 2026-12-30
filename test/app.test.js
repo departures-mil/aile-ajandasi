@@ -77,6 +77,7 @@ function agendaFixture() {
   });
   ctx.window = ctx;
   const run = script => vm.runInContext(script, ctx);
+  run(R('www/config.js'));
   run(R('www/i18n.js'));
   run(R('www/lan.js'));
   run(R('www/app.js').split('\nLanCore.init(')[0]);
@@ -120,10 +121,11 @@ test('Delete undo survives a cloud commit in flight and Wi-Fi deletion of the or
     fsCommit = writes => { firstWrites = writes; return heldCommit; };
     let firstWrites;
     fsListAll = async () => [];
-    nat = async name => ({ status: name === 'uploadPhoto' ? 200 : 404 });
+    nat = async () => ({ status: 200, body: JSON.stringify({fields:{adminUid:{stringValue:'owner'}}}) });
   `);
   assert.match(run('undoBar()'), /Archived · Keep/);
   const inflight = run('syncNow()');
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(run('firstWrites.length'), 1);
   assert.equal(run("firstWrites[0].delete.endsWith('/' + task.id)"), true);
   run('undoChange(); const restored = Object.values(S.docs)[0];');
@@ -482,4 +484,164 @@ test('Uzun basış: kısa dokunma ve kaydırma korunur, uzun basış tek sıra p
   const nextClick = event(); events.click(nextClick); assert.ok(!nextClick.prevented);
   events.pointerdown(event()); events.pointercancel(event()); fire(); assert.deepStrictEqual(shown,['a']);
   events.pointerdown(event()); events.contextmenu(event({pointerType:'touch'})); fire(); assert.deepStrictEqual(shown,['a','a']);
+});
+
+test('Paired live Wi-Fi delivers one-character edits in both directions before cloud sync', async t => {
+  const desk = agendaFixture(), phone = agendaFixture();
+  const timers = new Map();
+  const server = require('../desktop/lan-server');
+  let prefs = {};
+  server.setup({ appId: 'ajandam', prefsGet: () => prefs, prefsSet: p => { prefs = p; },
+    getWindow: () => ({ isDestroyed: () => false, webContents: { send: (_, rid, msg) => desk.ctx.__lanReq(rid, msg) } }) });
+  const info = await server.start();
+  t.after(() => server.stop());
+  assert.ok(info.on);
+  for (const [fixture, desktop] of [[desk, true], [phone, false]]) {
+    const { ctx, run, bridge } = fixture;
+    bridge.lanHttp = () => {};
+    bridge.lanReply = server.syncCalls.lanReply;
+    ctx.desktop = desktop;
+    Object.assign(ctx.document, { getElementById: () => ({}), createElement: () => ({}), body: { appendChild() {} } });
+    ctx.setTimeout = (fn, ms) => { if (!desktop) timers.set(ms, fn); };
+    ctx.pair = {key:info.key, hosts:['127.0.0.1'], port:info.port};
+    ctx.transport = (_, ...args) => server.asyncCalls.lanHttp(...args);
+    run(`S.sync.enabled = true;
+      S.lan = { pairs: [pair] };
+      S.sync.adminUid = 'owner';
+      S.sync.members = [{uid:'owner',id:'desktop1'}, {uid:'regular',id:'phone001'}];
+      LanCore.init({app:'ajandam', isDesktop:()=>desktop, account:()=>'family', native:N,
+        call:transport, device:()=>({id:desktop?'desktop1':'phone001'}), loadMeta:()=>S.lan, saveMeta:m=>S.lan=m,
+        applyState:lanApply, peerRights:lanPeerRights, exportState:()=>({docs:{...S.docs}, dels:{...S.lanDel}}) });`);
+  }
+  desk.run("putDoc({id:'task', kind:'task', title:'A'}); saveNow()");
+  await timers.get(1200)();
+  assert.equal(phone.run('S.docs.task.title'), 'A');
+  phone.run("putDoc({...S.docs.task,title:'B'}); saveNow()");
+  await timers.get(200)();
+  assert.equal(desk.run('S.docs.task.title'), 'B');
+  desk.run("putDoc({...S.docs.task,title:'C'}); saveNow()");
+  await timers.get(300)();
+  assert.equal(phone.run('S.docs.task.title'), 'C');
+  server.stop();
+  phone.run("putDoc({...S.docs.task,title:'D'}); saveNow()");
+  await timers.get(200)();
+  assert.ok(phone.run('LanCore.linkError()'));
+  assert.equal(desk.run('S.docs.task.title'), 'C');
+  await server.start();
+  await timers.get(300)();
+  assert.equal(desk.run('S.docs.task.title'), 'D');
+  assert.equal(phone.run('LanCore.linkError()'), '');
+  const scope = {app:'ajandam',account:'family', dev:{id:'phone001'}};
+  const post = async msg => JSON.parse((await server.asyncCalls.lanHttp('POST',
+    'http://127.0.0.1:' + info.port + '/lan/sync', JSON.stringify(msg), 3000, info.key)).body);
+  await post({...scope,state:{docs:{},dels:{task:Date.now()+100}}});
+  assert.equal(desk.run('S.docs.task.title'), 'D');
+  for (const denied of [{account:''},{account:'other'},{dev:{id:'removed'}}]) {
+    const response = await post({...scope,...denied,state:{docs:{},dels:{}}});
+    assert.equal(response.error, 'account');
+    assert.equal(response.state, undefined);
+  }
+});
+
+test('Offline one-letter edit survives restart and reaches the third member on authenticated family requests', async () => {
+  const store = new Map();
+  let online = false;
+  function member(id) {
+    const f = agendaFixture();
+    f.bridge.uid = () => id;
+    f.ctx.http = async (fn, method, url, body, auth) => {
+      assert.equal(fn, 'http');
+      assert.equal(auth, true);
+      if (!online) return {status:0};
+      if (url.endsWith('/members/removed')) return {status:404};
+      if (method === 'POST') {
+        for (const {update} of JSON.parse(body).writes) {
+          assert.ok(update.name.includes('/families/fam/docs/'));
+          store.set(update.name, update);
+        }
+      }
+      return {status:200, body:JSON.stringify({documents:url.includes('/docs?') ? [...store.values()] : []})};
+    };
+    f.run("nat=http; Object.assign(S.sync,{enabled:true, fid:'fam', uid:N.uid(), admins:[], members:[]})");
+    return f;
+  }
+  const first = member('paired');
+  first.run("putDoc({id:'abc',kind:'task',title:'X'}); putDoc({...S.docs.abc,title:'Y'}); saveNow()");
+  await first.run('syncNow()');
+  assert.equal(first.bridge.saved.dirty.abc, 1);
+  const again = member('paired');
+  again.bridge.load = () => JSON.stringify(first.bridge.saved);
+  again.run('load(); LanCore.preferLocal=()=>true');
+  online = true;
+  let deliver;
+  again.ctx.setTimeout = fn => { deliver = fn; };
+  again.run('scheduleSync()');
+  await deliver();
+  assert.equal(again.run('S.dirty.abc'), undefined);
+  const removed = member('removed');
+  removed.run("putDoc({id:'private',kind:'task',title:'Z'})");
+  await removed.run('syncNow()');
+  assert.equal(removed.run('S.sync.lastErrorStatus'), 403);
+  assert.equal(removed.run('S.dirty.private'), 1);
+  const third = member('third');
+  await third.run('syncNow()');
+  assert.equal(third.run('S.docs.abc.title'), 'Y');
+  third.run("deleteDoc('abc')");
+  assert.equal(third.run('S.docs.abc.title'), 'Y');
+  third.run("S.sync.admins=['third']; deleteDoc('abc')");
+  assert.equal(third.run('S.tomb.abc.delBy'), 'third');
+});
+
+test('Firebase emulators deliver the paired edit to a third authenticated family member', {
+  skip: process.env.AJANDAM_EMULATOR_TEST !== '1'
+}, async () => {
+  const project = 'demo-ajandam';
+  async function client(device) {
+    const response = await fetch('http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({returnSecureToken:true})
+    });
+    assert.equal(response.status, 200);
+    const auth = await response.json();
+    const f = agendaFixture();
+    f.bridge.uid = () => auth.localId;
+    f.bridge.setSync = () => {};
+    f.ctx.emulatorHttp = async (fn, method, url, data, authorized) => {
+      if (fn === 'signIn') return {status:200,body:auth.localId};
+      assert.equal(fn, 'http');
+      assert.equal(authorized, true);
+      const endpoint = new URL(url);
+      assert.equal(endpoint.host, 'firestore.googleapis.com');
+      const r = await fetch('http://127.0.0.1:18085' + endpoint.pathname + endpoint.search, {
+        method, headers:{Authorization:'Bearer ' + auth.idToken,'Content-Type':'application/json'}, body:data || undefined
+      });
+      return {status:r.status,body:await r.text()};
+    };
+    f.ctx.crypto = crypto.webcrypto;
+    f.ctx.deviceId = device;
+    f.run('nat=emulatorHttp; S.me.id=deviceId');
+    return f;
+  }
+  const [owner, phone, third] = await Promise.all(['desktop1','phone001','phone003'].map(client));
+  await owner.run("createFamily('demo','demo-ajandam','Test')");
+  for (const peer of [phone,third]) {
+    peer.ctx.invitation = {p:project,k:'demo',f:owner.run('S.sync.fid')};
+    await peer.run('joinFamily(invitation)');
+  }
+  await owner.run('syncNow()');
+  assert.equal(owner.run('S.sync.members.length'), 3);
+  phone.run("putDoc({id:'shared',kind:'task',title:'A'}); putDoc({...S.docs.shared,title:'B'})");
+  owner.ctx.peerState = JSON.parse(phone.run('JSON.stringify({docs:S.docs,dels:{}})'));
+  owner.run('lanApply(LanCore.merge({docs:S.docs,dels:{}},peerState))');
+  await owner.run('syncNow()');
+  assert.equal(owner.run('S.sync.lastError'), '');
+  await third.run('syncNow()');
+  assert.equal(third.run('S.docs.shared.title'), 'B');
+  await assert.rejects(third.run('setFullRights(S.sync.uid,true)'), /./);
+  owner.ctx.thirdUid = third.bridge.uid();
+  await owner.run('removeMember(thirdUid)');
+  third.run("putDoc({...S.docs.shared,title:'C'})");
+  await third.run('syncNow()');
+  assert.equal(third.run('S.sync.lastErrorStatus'), 403);
+  await owner.run('syncNow()');
+  assert.equal(owner.run('S.docs.shared.title'), 'B');
 });

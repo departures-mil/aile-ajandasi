@@ -238,7 +238,7 @@ function setDone(d, done) {
 function putDoc(d) {
   const now = Date.now();
   if (!d.id) { d.id = uid(); d.ca = now; d.by = S.me.id; d.byName = S.me.name; }
-  d.ua = now; d.uby = S.me.name; d.ubid = S.me.id;
+  d.ua = Math.max(now, (Number(S.docs[d.id]?.ua) || 0) + 1); d.uby = S.me.name; d.ubid = S.me.id;
   d.al = computeAl(d);
   S.docs[d.id] = d;
   S.dirty[d.id] = 1;
@@ -374,10 +374,7 @@ let syncTimer = null;
 function scheduleSync() {
   if (!S.sync.enabled) return;
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => {
-    // A family can include remote members alongside the local pair.
-    if (S.sync.members.length > 2 || !LanCore.preferLocal()) syncNow();
-  }, 1200);
+  syncTimer = setTimeout(syncNow, 1200);
 }
 
 async function syncNow() {
@@ -386,6 +383,16 @@ async function syncNow() {
   renderSyncDot();
   try {
     S.sync.uid = N.uid() || S.sync.uid;
+    const member = await nat('http', 'GET', fsBase() + '/' + famPath('members/' + S.sync.uid), '', true);
+    if (member.status !== 200) throw syncError(member.status === 404 ? { status: 403 } : member);
+    const family = await nat('http', 'GET', fsBase() + '/' + famPath(), '', true);
+    if (family.status !== 200) throw syncError(family);
+    const fields = JSON.parse(family.body).fields || {};
+    S.sync.adminUid = fields.adminUid?.stringValue || '';
+    S.sync.admins = (fields.admins?.arrayValue?.values || []).map(v => v.stringValue);
+    S.sync.familyName = fields.name?.stringValue || S.sync.familyName;
+    if ((S.delQ.length && S.sync.uid !== S.sync.adminUid)
+        || ((Object.keys(S.tomb || {}).length || S.photoDel.length) && !isAdmin())) throw syncError({ status: 403 });
     // 1. push changes
     const ids = Object.keys(S.dirty).filter(id => S.docs[id]);
     const snap = {};
@@ -457,13 +464,6 @@ async function syncNow() {
     seedTaskClasses();
 
     // 4. family info and members
-    const fr = await nat('http', 'GET', fsBase() + '/' + famPath(), '', true);
-    if (fr.status === 200) {
-      const f = JSON.parse(fr.body).fields || {};
-      S.sync.adminUid = (f.adminUid || {}).stringValue || '';
-      S.sync.admins = (((f.admins || {}).arrayValue || {}).values || []).map(v => v.stringValue).filter(Boolean);
-      S.sync.familyName = (f.name || {}).stringValue || S.sync.familyName;
-    }
     if (members) S.sync.members = members;
     // Unknown deletion marks (not from the main phone or a device with full rights) are ignored: the item stays.
     tombsSeen.forEach(d => { if (!isTomb(d) && !S.docs[d.id] && !S.delQ.includes(d.id) && !S.tomb?.[d.id]) { const c = Object.assign({}, d); delete c.del; delete c.delBy; S.docs[d.id] = c; } });
@@ -621,6 +621,7 @@ function leaveFamily() {
 }
 
 async function makeAdmin(memberUid) {
+  if (!S.sync.enabled || !S.sync.uid || S.sync.uid !== S.sync.adminUid || !S.sync.members.some(m => m.uid === memberUid)) throw syncError({ status: 403 });
   const r = await fsCommit([{
     update: { name: fsName(famPath()), fields: { adminUid: { stringValue: memberUid } } },
     updateMask: { fieldPaths: ['adminUid'] }
@@ -638,6 +639,7 @@ async function autoFullRights() {
 }
 
 async function setFullRights(memberUid, on) {
+  if (!S.sync.enabled || !S.sync.uid || S.sync.uid !== S.sync.adminUid || !S.sync.members.some(m => m.uid === memberUid)) throw syncError({ status: 403 });
   // Rights taken away by hand are not given back automatically.
   S.sync.notAdmins = (S.sync.notAdmins || []).filter(u => u !== memberUid).concat(on ? [] : [memberUid]);
   const list = (S.sync.admins || []).filter(u => u !== memberUid).concat(on ? [memberUid] : []);
@@ -651,6 +653,7 @@ async function setFullRights(memberUid, on) {
 }
 
 async function removeMember(memberUid) {
+  if (!S.sync.enabled || !S.sync.uid || S.sync.uid !== S.sync.adminUid || !S.sync.members.some(m => m.uid === memberUid)) throw syncError({ status: 403 });
   const r = await fsCommit([{ delete: fsName(famPath('members/' + memberUid)) }]);
   if (r.status !== 200) throw new Error(errText(r));
   S.sync.members = S.sync.members.filter(m => m.uid !== memberUid);
@@ -3080,7 +3083,7 @@ document.addEventListener('change', e => {
   if (el.id === 'myname') {
     S.me.name = el.value.trim();
     saveNow();
-    if (S.sync.enabled && S.sync.uid) fsCommit([memberWrite(S.sync.uid)]).then(() => syncNow());
+    if (S.sync.enabled && S.sync.uid) fsCommit([{ ...memberWrite(S.sync.uid), currentDocument: { exists: true } }]).then(() => syncNow());
   }
 });
 
@@ -3089,7 +3092,7 @@ window.openDoc = id => {
   if (d) { ui.stack = []; openEdit(d, false); }
 };
 window.openQuickTask = () => openEdit(newDoc('task'), true);
-window.addEventListener('online', renderSyncDot);
+window.addEventListener('online', () => { renderSyncDot(); scheduleSync(); });
 window.addEventListener('offline', renderSyncDot);
 
 let lastUpdCheck = 0;
@@ -3104,6 +3107,14 @@ window.onResumeApp = () => {
 
 /* ================= Wi‑Fi eşitleme (internetsiz) ================= */
 
+function lanPeerRights(dev) {
+  if (!S.sync.enabled) return { canDelete: true };
+  const members = S.sync.members.filter(m => m.id && m.id === dev?.id);
+  if (members.length !== 1) return null;
+  const uid = members[0].uid;
+  return { canDelete: !!uid && (uid === S.sync.adminUid || (S.sync.admins || []).includes(uid)) };
+}
+
 function lanApply(merged, rep) {
   const before = S.docs;
   const next = {};
@@ -3115,7 +3126,7 @@ function lanApply(merged, rep) {
     if (next[id]) return;
     archiveDoc(before[id], 'lan');   // 5.7: Wi-Fi'de karşı cihazda silinen kayıt burada arşivlenir (kalıcı silinmez)
     delete S.dirty[id];
-    if (S.sync.enabled) {
+    if (S.sync.enabled && isAdmin()) {
       if (S.sync.adminUid !== S.sync.uid) { S.tomb = S.tomb || {}; S.tomb[id] = Object.assign({}, before[id], { del: true, delBy: S.sync.uid, ua: Date.now() }); delete S.tomb[id].al; }
       else if (!S.delQ.includes(id)) S.delQ.push(id);
     }
@@ -3139,6 +3150,7 @@ LanCore.init({
   busy: () => ui.syncing,
   exportState: () => ({ docs: Object.assign({}, S.docs), dels: Object.assign({}, S.lanDel || {}) }),
   applyState: lanApply,
+  peerRights: lanPeerRights,
   photoIds: st => [...new Set(Object.values(st.docs).flatMap(d => d.photos || []))],
   hasPhoto: id => (typeof N.hasPhotoLocal === 'function' ? N.hasPhotoLocal(id) : !!N.photoUrl(id)),
   capturePhoto: async () => { const ids = await nat('pickPhoto', 'camera'); const id = Array.isArray(ids) && ids[0]; window.__lanShot = id; return id ? N.photoUrl(id) : ''; },

@@ -239,6 +239,14 @@
     finally { setTimeout(liveLoop, delay); }
   }
 
+  function peerRights(dev) {
+    return A.peerRights ? A.peerRights(dev) : { canDelete: true };
+  }
+
+  function permittedState(state, rights) {
+    return rights.canDelete ? state : { docs: state?.docs || {}, dels: {} };
+  }
+
   async function serverHandle(text) {
     let p;
     try { p = JSON.parse(text); } catch (e) { return { ok: false, error: 'json' }; }
@@ -248,7 +256,10 @@
       return waitChange(p.since);
     }
     const mine = A.account ? A.account() : '';
-    if (p.account && mine && p.account !== mine) return { ok: false, error: 'account', account: mine };
+    if ((p.account || '') !== mine) return { ok: false, error: 'account', account: mine };
+    const rights = peerRights(p.dev);
+    if (!rights) return { ok: false, error: 'account' };
+    if (p.op === 'scope') return { ok: true, account: mine, dev: A.device() };
     if (p.op === 'ack') {
       if (p.revision === version()) rememberPeer(p.dev, p.revision);
       return { ok: true };
@@ -258,7 +269,9 @@
     try {
       const local = A.exportState();
       const revision = version();
-      const merged = merge(local, p.state);
+      const currentRights = peerRights(p.dev);
+      if (!currentRights || mine !== account()) return { ok: false, error: 'account' };
+      const merged = merge(local, permittedState(p.state, currentRights));
       merged.dels = pruneDels(merged.dels);
       const rep = summary(local, merged);
       const ids = photoIds(merged);
@@ -321,9 +334,16 @@
       const host = await locate(t, opts.quiet, step);
       if (!host) throw new Error('e_find');
       step(tt('sending'));
+      const sentAccount = account();
+      if (sentAccount) {
+        const scope = JSON.stringify({ app: A.app, op: 'scope', account: sentAccount, dev: A.device() });
+        const check = await call('lanHttp', 'POST', base(host, t.port) + '/lan/scope', scope, 5000, t.key);
+        const peer = check.status === 200 && JSON.parse(check.body);
+        if (!peer?.ok || peer.account !== sentAccount || !peerRights(peer.dev) || sentAccount !== account()) throw new Error('e_acc');
+      }
       const local = A.exportState();
       const sentRevision = version();
-      const body = JSON.stringify({ v: 1, app: A.app, account: A.account ? A.account() : '', dev: A.device(), state: local });
+      const body = JSON.stringify({ v: 1, app: A.app, account: sentAccount, dev: A.device(), state: local });
       const r = await call('lanHttp', 'POST', base(host, t.port) + '/lan/sync', body, 180000, t.key);
       if (r.status === 403) throw new Error('e_key');
       let j = null;
@@ -331,8 +351,11 @@
       if (!j) throw new Error('e_net');
       if (!j.ok) throw new Error(j.error === 'account' ? 'e_acc' : j.error === 'app' ? 'e_app' : String(j.error || 'error'));
       step(tt('merging'));
+      if ((j.account || '') !== account() || sentAccount !== account()) throw new Error('e_acc');
       const now = A.exportState(); // gönderim sırasında değişen olduysa onu da katar
-      const final = merge(now, j.state);
+      const rights = peerRights(j.dev);
+      if (!rights) throw new Error('e_acc');
+      const final = merge(now, permittedState(j.state, rights));
       final.dels = pruneDels(final.dels);
       const rep = summary(now, final);
       A.applyState(final, rep);
