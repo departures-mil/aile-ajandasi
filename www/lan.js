@@ -251,6 +251,7 @@
     let p;
     try { p = JSON.parse(text); } catch (e) { return { ok: false, error: 'json' }; }
     if (p.app !== A.app) return { ok: false, error: 'app' };
+    if (p.op === 'photoAccess') return { ok: photoIds(A.exportState()).includes(p.id) };
     if (p.op === 'waitRevision') {
       if (preferLocal()) seenLocal();
       return waitChange(p.since);
@@ -330,17 +331,15 @@
     if (running || (A.busy && A.busy())) throw new Error('busy');
     running = true;
     try {
+      const sentAccount = account();
       step(tt('finding'));
       const host = await locate(t, opts.quiet, step);
       if (!host) throw new Error('e_find');
       step(tt('sending'));
-      const sentAccount = account();
-      if (sentAccount) {
-        const scope = JSON.stringify({ app: A.app, op: 'scope', account: sentAccount, dev: A.device() });
-        const check = await call('lanHttp', 'POST', base(host, t.port) + '/lan/scope', scope, 5000, t.key);
-        const peer = check.status === 200 && JSON.parse(check.body);
-        if (!peer?.ok || peer.account !== sentAccount || !peerRights(peer.dev) || sentAccount !== account()) throw new Error('e_acc');
-      }
+      const scope = JSON.stringify({ app: A.app, op: 'scope', account: sentAccount, dev: A.device() });
+      const check = await call('lanHttp', 'POST', base(host, t.port) + '/lan/scope', scope, 5000, t.key);
+      const peer = check.status === 200 && JSON.parse(check.body);
+      if (!peer?.ok || peer.account !== sentAccount || !peerRights(peer.dev) || sentAccount !== account()) throw new Error('e_acc');
       const local = A.exportState();
       const sentRevision = version();
       const body = JSON.stringify({ v: 1, app: A.app, account: sentAccount, dev: A.device(), state: local });
@@ -365,10 +364,12 @@
       const todo = ids.filter(id => (!A.hasPhoto(id) && remote.has(id)) || (A.hasPhoto(id) && !remote.has(id)));
       let n = 0;
       for (const id of todo) {
+        if (sentAccount !== account()) throw new Error('e_acc');
         step(`${tt('photos')}: ${++n} / ${todo.length}`);
         const fn = A.hasPhoto(id) ? 'lanPutPhoto' : 'lanGetPhoto';
         await call(fn, base(host, t.port) + '/lan/photo/' + encodeURIComponent(id), id, t.key);
       }
+      if (sentAccount !== account()) throw new Error('e_acc');
       rep.files = todo.length;
       if (todo.length && A.photosChanged) A.photosChanged();
       // eşleşmeyi hatırla (adres en başta)

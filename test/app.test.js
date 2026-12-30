@@ -505,11 +505,11 @@ test('Paired live Wi-Fi delivers one-character edits in both directions before c
     ctx.setTimeout = (fn, ms) => { if (!desktop) timers.set(ms, fn); };
     ctx.pair = {key:info.key, hosts:['127.0.0.1'], port:info.port};
     ctx.transport = (_, ...args) => server.asyncCalls.lanHttp(...args);
-    run(`S.sync.enabled = true;
+    run(`Object.assign(S.sync,{enabled:true, projectId:'project-a', fid:'family'});
       S.lan = { pairs: [pair] };
       S.sync.adminUid = 'owner';
       S.sync.members = [{uid:'owner',id:'desktop1'}, {uid:'regular',id:'phone001'}];
-      LanCore.init({app:'ajandam', isDesktop:()=>desktop, account:()=>'family', native:N,
+      LanCore.init({app:'ajandam', isDesktop:()=>desktop, account:lanAccount, native:N,
         call:transport, device:()=>({id:desktop?'desktop1':'phone001'}), loadMeta:()=>S.lan, saveMeta:m=>S.lan=m,
         applyState:lanApply, peerRights:lanPeerRights, exportState:()=>({docs:{...S.docs}, dels:{...S.lanDel}}) });`);
   }
@@ -531,12 +531,12 @@ test('Paired live Wi-Fi delivers one-character edits in both directions before c
   await timers.get(300)();
   assert.equal(desk.run('S.docs.task.title'), 'D');
   assert.equal(phone.run('LanCore.linkError()'), '');
-  const scope = {app:'ajandam',account:'family', dev:{id:'phone001'}};
+  const scope = {app:'ajandam',account:desk.run('lanAccount()'), dev:{id:'phone001'}};
   const post = async msg => JSON.parse((await server.asyncCalls.lanHttp('POST',
     'http://127.0.0.1:' + info.port + '/lan/sync', JSON.stringify(msg), 3000, info.key)).body);
   await post({...scope,state:{docs:{},dels:{task:Date.now()+100}}});
   assert.equal(desk.run('S.docs.task.title'), 'D');
-  for (const denied of [{account:''},{account:'other'},{dev:{id:'removed'}}]) {
+  for (const denied of [{account:''},{account:'family'},{account:JSON.stringify(['project-b','family'])},{dev:{id:'removed'}}]) {
     const response = await post({...scope,...denied,state:{docs:{},dels:{}}});
     assert.equal(response.error, 'account');
     assert.equal(response.state, undefined);
@@ -636,6 +636,7 @@ test('Firebase emulators deliver the paired edit to a third authenticated family
   assert.equal(owner.run('S.sync.lastError'), '');
   await third.run('syncNow()');
   assert.equal(third.run('S.docs.shared.title'), 'B');
+  assert.equal(await third.run("fsCommit([{delete:fsName(famPath('docs/shared'))}]).then(r=>r.status)"), 403);
   await assert.rejects(third.run('setFullRights(S.sync.uid,true)'), /./);
   owner.ctx.thirdUid = third.bridge.uid();
   await owner.run('removeMember(thirdUid)');
@@ -644,4 +645,18 @@ test('Firebase emulators deliver the paired edit to a third authenticated family
   assert.equal(third.run('S.sync.lastErrorStatus'), 403);
   await owner.run('syncNow()');
   assert.equal(owner.run('S.docs.shared.title'), 'B');
+});
+
+test('Switching projects with the same family code isolates records, queues and LAN metadata', () => {
+  const {run} = agendaFixture();
+  run(`Object.assign(S.sync,{enabled:true, projectId:'p1',fid:'same'});
+    S.docs.private={id:'private'}; S.dirty.private=1; S.lan={pairs:[{key:'legacy'}]};
+    S.tomb={removed:{id:'removed'}};`);
+  run("switchFamilyData('p2','same')");
+  assert.equal(run('S.docs.private || S.dirty.private || S.lan.pairs || S.tomb.removed'), undefined);
+  run("switchFamilyData('p1','same')");
+  assert.equal(run('S.docs.private'), undefined);
+  run('restoreFamilyData(lanAccount())');
+  assert.equal(run('S.docs.private.id'), 'private');
+  assert.equal(run('S.lan.pairs[0].key'), 'legacy');
 });

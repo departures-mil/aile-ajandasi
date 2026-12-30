@@ -532,8 +532,39 @@ function parseFirebaseConfig(text) {
   return { apiKey: key, projectId: pid };
 }
 
+function lanAccount() {
+  return S.sync.fid ? JSON.stringify([S.sync.projectId, S.sync.fid]) : '';
+}
+
+// Keep records, queued changes and receipts with their family across sign-out/rejoin.
+function switchFamilyData(projectId, fid) {
+  const previous = lanAccount();
+  const target = fid ? JSON.stringify([projectId, fid]) : '';
+  if (previous === target) return;
+  const stores = S.familyStores || (S.familyStores = {});
+  const empty = { docs: {}, dirty: {}, delQ: [], photoUp: [], photoDel: [], tomb: {},
+    lan: {}, lanDel: {}, arsiv: [], lanBackup: [], tx: {}, alx: {}, ntf: { init: false, seen: {} } };
+  // On first enrollment the user's local records are intentionally brought into the family.
+  if (previous || Object.keys(stores).length) {
+    if (!stores[previous]) stores[previous] = Object.fromEntries(Object.keys(empty).filter(k => S[k] !== undefined).map(k => [k, S[k]]));
+    Object.assign(S, empty);
+    if (!fid) restoreFamilyData(target);
+  } else {
+    S.lan = {};
+  }
+  S.sync = { enabled: false, projectId, fid, members: [], admins: [], adminUid: '', uid: '' };
+}
+
+function restoreFamilyData(scope) {
+  if (!S.familyStores?.[scope]) return;
+  Object.assign(S, S.familyStores[scope]);
+  delete S.familyStores[scope];
+}
+
 async function createFamily(apiKey, projectId, name) {
-  S.sync = Object.assign(S.sync, { apiKey, projectId, fid: genCode(), familyName: name, enabled: false });
+  const fid = genCode();
+  switchFamilyData(projectId, fid);
+  S.sync = Object.assign(S.sync, { apiKey, projectId, fid, familyName: name, enabled: false });
   N.setSync(JSON.stringify({ apiKey, projectId, fid: S.sync.fid, enabled: false }));
   const myUid = await ensureSignedIn();
   let r = await fsCommit([{
@@ -588,6 +619,7 @@ function parseInvite(text) {
 }
 
 async function joinFamily(inv) {
+  switchFamilyData(inv.p, inv.f);
   S.sync = Object.assign(S.sync, { apiKey: inv.k, projectId: inv.p, fid: inv.f, familyName: inv.n || '', enabled: false });
   N.setSync(JSON.stringify({ apiKey: inv.k, projectId: inv.p, fid: inv.f, enabled: false }));
   const myUid = await ensureSignedIn();
@@ -596,6 +628,7 @@ async function joinFamily(inv) {
   if (fr.status !== 200) throw new Error(errText(fr));
   const r = await fsCommit([memberWrite(myUid)]);
   if (r.status !== 200) throw new Error(errText(r));
+  restoreFamilyData(lanAccount());
   // Drop this phone's untouched default lists; the family's own lists come with the first sync.
   Object.values(S.docs).forEach(d => { if (d.def) { delete S.docs[d.id]; delete S.dirty[d.id]; } });
   Object.keys(S.docs).forEach(id => { S.dirty[id] = 1; });
@@ -611,12 +644,11 @@ function enableSync() {
 }
 
 function leaveFamily() {
-  S.sync.enabled = false;
-  N.setSync(JSON.stringify({ apiKey: S.sync.apiKey, projectId: S.sync.projectId, fid: '', enabled: false }));
-  S.sync.fid = ''; S.sync.adminUid = ''; S.sync.admins = []; S.sync.members = []; S.sync.familyName = '';
-  delete S.sync.pendingBatch;
-  delete S.sync.sentBatch;
-  S.dirty = {}; S.delQ = []; S.photoUp = []; S.photoDel = [];
+  if (ui.syncing || window.LanCore?.busy()) { N.toast(t('sync_checking')); return; }
+  const { apiKey, projectId } = S.sync;
+  switchFamilyData(projectId, '');
+  S.sync.apiKey = apiKey;
+  N.setSync(JSON.stringify({ apiKey, projectId, fid: '', enabled: false }));
   saveNow();
 }
 
@@ -3108,7 +3140,8 @@ window.onResumeApp = () => {
 /* ================= Wi‑Fi eşitleme (internetsiz) ================= */
 
 function lanPeerRights(dev) {
-  if (!S.sync.enabled) return { canDelete: true };
+  if (!S.sync.enabled) return S.sync.fid ? null : { canDelete: true };
+  if (!S.sync.projectId || !S.sync.fid) return null;
   const members = S.sync.members.filter(m => m.id && m.id === dev?.id);
   if (members.length !== 1) return null;
   const uid = members[0].uid;
@@ -3145,7 +3178,7 @@ LanCore.init({
   call: (fn, ...a) => nat(fn, ...a),
   lang: () => S.settings.lang,
   isDesktop,
-  account: () => (S.sync.enabled ? S.sync.fid || '' : ''),
+  account: lanAccount,
   device: () => ({ id: S.me.id, name: S.me.name || t(isDesktop() ? 'sync_pc' : 'sync_phone'), pf: isDesktop() ? 'desktop' : 'phone' }),
   busy: () => ui.syncing,
   exportState: () => ({ docs: Object.assign({}, S.docs), dels: Object.assign({}, S.lanDel || {}) }),

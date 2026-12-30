@@ -111,6 +111,8 @@ async function handle(req, res) {
     }
     const m = p.match(/^\/lan\/photo\/([A-Za-z0-9_-]{1,80})$/);
     if (m && cfg.photoFile) {
+      const access = await askRenderer(JSON.stringify({ app: cfg.appId, op: 'photoAccess', id: m[1] }));
+      if (!access?.ok || key !== state().lanKey) return send(res, 403, { ok: false });
       const f = cfg.photoFile(m[1]);
       if (req.method === 'GET') {
         if (!fs.existsSync(f)) return send(res, 404, { ok: false });
@@ -118,6 +120,7 @@ async function handle(req, res) {
       }
       if (req.method === 'PUT') {
         const data = await readBody(req);
+        if (key !== state().lanKey) return send(res, 403, { ok: false });
         if (!data.length) return send(res, 400, { ok: false });
         if (!fs.existsSync(f)) { // var olan dosyanın üstüne asla yazılmaz
           fs.mkdirSync(path.dirname(f), { recursive: true });

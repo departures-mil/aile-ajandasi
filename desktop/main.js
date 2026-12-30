@@ -320,6 +320,7 @@ const syncCalls = {
     const o = syncConfig();
     const n = JSON.parse(s);
     if (n.apiKey !== o.apiKey || n.projectId !== o.projectId) { delete p.uid; delete p.refresh; delete p.idToken; delete p.idExp; }
+    if (n.projectId !== o.projectId || n.fid !== o.fid) delete p.lanKey;
     p.sync = JSON.stringify(n);
     setPrefs(p);
     return true;
