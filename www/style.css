@@ -415,3 +415,14 @@ body.modal-open .elecdock, body.modal-open .tabs, body.modal-open .fab { display
 @media (min-width: 880px) {
   .desktop .today-overview { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; align-items: start; }
 }
+
+.tabs { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+.tab small { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 540px) {
+  .tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .aj-settings-off-bar .tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+#main { padding-bottom: calc(var(--tab-height, 58px) + 76px); }
+.fab, .toasts, .desk-toast, body .lanx-toast { bottom: calc(var(--tab-height, 0px) + 12px); }
+.elecdock { bottom: var(--tab-height, 58px); }
+#tx-progress { overflow-wrap: anywhere; }

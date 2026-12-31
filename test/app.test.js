@@ -727,3 +727,24 @@ test('Reopen restores the device queue, accepted result and pause in the same fa
   assert.equal(open('family1',{'en|first':'my edit'})("S.tx['en|first']"),'my edit');
   assert.equal(open('family2')('txPending.size'),0);
 });
+
+test('Settings restores translation progress after navigation and language changes', () => {
+  let mounted = false;
+  let lang = 'en';
+  const label = {}, button = {};
+  const card = {querySelector: selector => selector === 'span' ? label : button};
+  const ctx = vm.createContext({document:{getElementById: () => mounted ? card : null}});
+  vm.runInContext(R('www/i18n.js') + '; globalThis.labels = I18N', ctx);
+  ctx.t = (key, vars) => ctx.labels[lang][key].replace('{n}', vars?.n ?? '');
+  vm.runInContext(R('www/translate.js'), ctx);
+  vm.runInContext("txPending.set('item', {}); txStatus('tx_active', 'ar', 'Office Model', 'online')", ctx);
+  mounted = true;
+  ctx.renderTranslationStatus();
+  assert.match(label.textContent, /Office Model · online · Pending sections: 1/);
+  assert.equal(button.hidden, false);
+  lang = 'ar';
+  ctx.renderTranslationStatus();
+  assert.match(label.textContent, /Office Model · متصل/);
+  assert.doesNotMatch(R('www/index.html'), /tx-progress/);
+  assert.match(R('www/app.js'), /id="tx-progress">[\s\S]*?aria-live="polite"/);
+});

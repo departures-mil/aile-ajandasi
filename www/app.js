@@ -706,7 +706,10 @@ function applyLang() {
   if (window.Kabuk) Kabuk.langChanged(S.settings.lang);
 }
 
+let navObserver;
 function render() {
+  navObserver?.disconnect();
+  document.documentElement.style.removeProperty('--tab-height');
   const top = ui.stack[ui.stack.length - 1];
   const search = $('.aj-search');
   if (search) search.disabled = !!top && (top.type !== 'settings' || ui.stack.length !== 1);
@@ -728,7 +731,14 @@ function render() {
   renderSyncDot();
   // Sayaç okuma paneli: tam sekme çubuğunun üstünde dursun, içerik de altında kalmasın
   const dock = $('.elecdock'), tb = $('.tabs'), mn = $('#main');
-  if (dock && tb) { dock.style.bottom = tb.offsetHeight + 'px'; if (mn) mn.style.paddingBottom = (tb.offsetHeight + dock.offsetHeight + 16) + 'px'; }
+  const sizeNav = () => {
+    document.documentElement.style.setProperty('--tab-height', tb.offsetHeight + 'px');
+    if (dock && mn) mn.style.paddingBottom = (tb.offsetHeight + dock.offsetHeight + 16) + 'px';
+  };
+  sizeNav();
+  navObserver = new ResizeObserver(sizeNav);
+  navObserver.observe(tb);
+  if (dock) navObserver.observe(dock);
   const q = $('#q');
   if (q && qFocus !== null) { q.focus(); try { q.setSelectionRange(qFocus, qFocus); } catch (e) { /* ignore */ } }
   const quick = $('#quick-task');
@@ -1206,6 +1216,7 @@ function renderScreen(s) {
     </header>
     <main class="content screen${s.type === 'settings' ? ' settings-screen' : ''}">${undoBar()}${body}</main>`;
   if (s.type === 'edit') { bindEdit(s); fitAll(app()); }
+  if (s.type === 'settings') renderTranslationStatus();
   if (s.type === 'settings' && window.Kabuk) Kabuk.mountSettings(document.getElementById('fcAyarlar'));
 }
 
@@ -1554,6 +1565,11 @@ function renderSettings() {
       ${(window.LanCore?.devices() || []).map(m => `<div class="row static"><div class="rtext"><div class="rtitle">${esc(tx(m.name) || t('sync_device'))}</div>
         <div class="rmeta">${esc(deviceDetails(m))}</div><div class="rmeta">${esc(t(m.delivered ? 'sync_received' : 'sync_unconfirmed'))}</div></div></div>`).join('')}
       <button class="btn wide" data-act="lan">📶 ${esc(t('lan_open'))}</button>
+    </section>
+    <section class="card pad" id="tx-progress">
+      <h4>${esc(t('tx_title'))}</h4>
+      <span role="status" aria-live="polite" aria-atomic="true"></span>
+      <button type="button" class="btn small" hidden></button>
     </section>
     ${archiveHtml()}
     <div id="fcAyarlar"></div>`;

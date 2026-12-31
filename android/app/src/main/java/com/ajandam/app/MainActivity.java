@@ -123,7 +123,21 @@ public class MainActivity extends Activity {
                 loaded = true;
             }
         });
-        setContentView(web);
+        // Transient system bars overlay immersive content. Reserve their stable edge
+        // outside the WebView so fixed HTML controls remain reachable during a swipe.
+        android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
+        frame.addView(web);
+        frame.setOnApplyWindowInsetsListener((view, insets) -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                android.graphics.Insets nav = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars());
+                boolean editing = insets.isVisible(WindowInsets.Type.ime());
+                view.setPadding(nav.left, 0, nav.right, editing ? 0 : nav.bottom);
+            } else {
+                view.setPadding(insets.getStableInsetLeft(), 0, insets.getStableInsetRight(), insets.getStableInsetBottom());
+            }
+            return insets;
+        });
+        setContentView(frame);
         web.loadUrl(INDEX);
 
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {

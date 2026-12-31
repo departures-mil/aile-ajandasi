@@ -34,7 +34,7 @@ function openTranslationJournal() {
       throw Error('Geçersiz çeviri kaydı');
   } catch {
     txPaused = true;
-    txStatus('Çeviri kaydı okunamadı');
+    txStatus('tx_read');
     return;
   }
   journalRevision = job.revision || 0;
@@ -43,7 +43,7 @@ function openTranslationJournal() {
   for (const [k,v] of Object.entries(accepted)) if (S.tx[k] === undefined) S.tx[k] = v;
   for (const [k,row] of job.pending || []) if (S.tx[k] === undefined) txPending.set(k,row);
   for (const [name,n] of job.counts || []) txCounts.set(name,n);
-  if (txPaused) txStatus('Duraklatıldı');
+  if (txPaused) txStatus('tx_paused');
 }
 function writeTranslationJournal() {
   if (!journalKey || !journalDirty) return;
@@ -65,7 +65,7 @@ function markTranslationJournal() {
   journalDirty = true;
   queueMicrotask(() => {
     try { writeTranslationJournal(); }
-    catch { txPaused = true; txGeneration++; txStatus('Cihazdaki çeviri kaydı yazılamadı'); }
+    catch { txPaused = true; txGeneration++; txStatus('tx_write'); }
   });
 }
 function translationCacheSaved() {
@@ -76,21 +76,36 @@ let txBusy = false;
 let txGeneration = 0;
 let txPaused = false;
 const txCounts = new Map();
-function txStatus(message) {
+let txLastStatus = [];
+function txStatus(...parts) {
+  txLastStatus = parts;
+  renderTranslationStatus();
+}
+function txSourceLabel(source) {
+  return source.split(' · ').map(part => {
+    const key = {offline:'tx_offline', online:'tx_online', 'Çeviri belleği':'tx_memory', 'Yerel çeviri':'tx_local'}[part];
+    return key ? t(key) : part;
+  }).join(' · ');
+}
+function renderTranslationStatus() {
   if (typeof document === 'undefined') return;
   const bar = document.getElementById?.('tx-progress');
   if (!bar) return;
-  bar.hidden = false;
-  bar.querySelector('span').textContent = [message, ...Array.from(txCounts, ([name, count]) => name + ' × ' + count)].join(' · ');
+  const parts = txLastStatus.map((part, index) => index === 0 ? t(part) : txSourceLabel(part));
+  if (txPending.size) parts.push(t('tx_pending', {n:txPending.size}));
+  for (const [source, count] of txCounts) parts.push(txSourceLabel(source) + ' × ' + count);
+  const text = parts.join(' · ') || t('tx_idle');
+  const status = bar.querySelector('span');
+  if (status.textContent !== text) status.textContent = text;
   const toggle = bar.querySelector('button');
   toggle.hidden = !txBusy && !txPaused && !txPending.size;
-  toggle.textContent = txPaused ? 'Devam et' : 'İptal';
+  toggle.textContent = txPaused ? t('tx_resume') : t('tx_cancel');
   toggle.onclick = () => {
     txPaused = !txPaused;
     txGeneration++;
     journalDirty = true; writeTranslationJournal();
     clearTimeout(txTimer);
-    txStatus(txPaused ? 'İptal edildi' : 'Sürüyor');
+    txStatus(txPaused ? 'tx_canceled' : 'tx_running');
     if (!txPaused) txSchedule(0);
   };
 }
@@ -104,7 +119,7 @@ function tx(text) {
   if (!text || typeof text !== 'string') return text;
   const v = S.tx[txKey(S.settings.lang, text)];
   if (v !== undefined) {
-    if (!txBusy && !txPaused && !txCounts.size) txStatus('Cihazdaki kayıtlı çeviri · offline');
+    if (!txBusy && !txPaused && !txCounts.size && !txPending.size) txStatus('tx_cache', 'offline');
     return v || text;
   }
   txWant(S.settings.lang, text);
@@ -118,6 +133,7 @@ function txWant(lang, text) {
   openTranslationJournal();
   if (S.tx[k] !== undefined || txPending.has(k)) return;
   txPending.set(k, { lang, text });
+  renderTranslationStatus();
   markTranslationJournal();
   txSchedule(300);
 }
@@ -226,12 +242,13 @@ function resetTranslationQueue() {
   txGeneration++;
   txPending.clear();
   txCounts.clear();
+  txStatus();
   clearTimeout(txTimer);
 }
 async function translateSection(text, lang, generation) {
   if (generation !== txGeneration) return null;
   const progress = (name, online) => {
-    if (generation === txGeneration) txStatus(lang + ' · ' + name + (online ? ' · online' : ' · offline'));
+    if (generation === txGeneration) txStatus('tx_active', lang, name, online ? 'online' : 'offline');
   };
   if (window.MobileModel && MobileModel.available(false)) {
     let source;
@@ -261,7 +278,7 @@ async function runTx() {
     writeTranslationJournal();
     for (const [key, section] of txPending) {
       if (generation !== txGeneration) return;
-      txStatus(section.lang + ' · Çevriliyor');
+      txStatus('tx_active', section.lang);
       let timeout;
       let result;
       try {
@@ -280,7 +297,7 @@ async function runTx() {
       journalDirty = true; writeTranslationJournal();
       txRetry = txRetryAt = 0;
     }
-    txStatus('Tamamlandı');
+    txStatus('tx_done');
     const top = ui.stack[ui.stack.length - 1];
     if (!$('#modal') && !(top && top.type === 'edit')) render();
   } catch (error) {
@@ -288,10 +305,11 @@ async function runTx() {
       txGeneration++;
       txPaused = true;
       markTranslationJournal();
-      txStatus('Çeviri tamamlanamadı');
+      txStatus('tx_failed');
     }
   } finally {
     txBusy = false;
+    renderTranslationStatus();
     if (txPending.size && !txPaused) txSchedule(300);
   }
 }
