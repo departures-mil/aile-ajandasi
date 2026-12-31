@@ -660,3 +660,20 @@ test('Switching projects with the same family code isolates records, queues and 
   assert.equal(run('S.docs.private.id'), 'private');
   assert.equal(run('S.lan.pairs[0].key'), 'legacy');
 });
+
+test('phone translation uses consented model, then installed translation on failure or offline', async () => {
+  const vm = require('node:vm');
+  let fail = false, allowed = true, calls = 0;
+  const env = {window:{}, isDesktop:()=>false, MobileModel:{
+    available:()=>allowed, request:async () => { calls++; if (fail) throw Error(); return '["Hello"]'; }
+  }, FCYZ:{ready:async()=>true, translate:async()=>({text:'Local'})}};
+  env.window.MobileModel = env.MobileModel;
+  env.window.FCYZ = env.FCYZ;
+  vm.runInNewContext(R('www/translate.js'), env);
+  assert.equal((await env.translateBatch(['Merhaba'], 'en'))[0], 'Hello');
+  fail = true;
+  assert.equal((await env.translateBatch(['Merhaba'], 'en'))[0], 'Local');
+  allowed = false;
+  assert.equal((await env.translateBatch(['Merhaba'], 'en'))[0], 'Local');
+  assert.equal(calls, 2);
+});

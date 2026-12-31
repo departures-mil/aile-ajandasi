@@ -144,7 +144,7 @@
 
   /* ---------- çekirdeği başlat ---------- */
   FC.init({
-    app: APP, repo: REPO, version: VER,
+    app: APP, repo: REPO, version: VER, agent: !DESK && window.MobileModel ? MobileModel.agent(APP) : undefined,
     setupChannel: DESK && !PORTABLE ? 'win-setup' : undefined,
     announcements: true, whatsnew: false, onboarding: false,
     update: !(LEGACY_DESK || LEGACY_ANDROID)
@@ -329,6 +329,14 @@
     if (!grid) {
       grid = ui.el('div.settings-grid.aj-core');
       var cards = [toolbarCard()];
+      if (!DESK && window.MobileModel) {
+        var notice = {
+          tr:'Bu cihazda ajanda başlıkları, notlar, adresler ve aile adları dahil kayıt metinlerini otomatik çeviri için seçili modele göndermeye izin vermek için model seçip anahtarınızı girin. Asistan uygulama kullanım sayılarını da gönderebilir.',
+          en:'Choose a model and enter your key to allow automatic translation of agenda text, including notes, addresses and family names, on this device. The assistant can also send this app’s usage counts.',
+          ar:'اختر نموذجًا وأدخل مفتاحك للسماح بترجمة نصوص المفكرة تلقائيًا بما فيها الملاحظات والعناوين وأسماء العائلة على هذا الجهاز. ويمكن للمساعد إرسال إحصاءات الاستخدام أيضًا.'
+        };
+        cards.push(MobileModel.card(notice[FC.i18n.lang()] || notice.en, false));
+      }
       if (DESK && INFO && INFO.mode === 'installed' && typeof A.importLegacy === 'function') cards.push(legacyCard());
       if (window.FCYZ && FCYZ.available()) { // çevrimdışı yapay zekâ: internetsiz çeviri paketleri
         var yz = document.createElement('div'), lg = document.documentElement.lang || 'tr';

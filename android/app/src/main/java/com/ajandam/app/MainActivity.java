@@ -348,6 +348,16 @@ public class MainActivity extends Activity {
             });
         }
 
+        @JavascriptInterface public boolean modelKeySave(String account, String key) {
+            return ModelCredentials.save(MainActivity.this, account, key);
+        }
+        @JavascriptInterface public boolean modelKeyHas(String account) {
+            return ModelCredentials.has(MainActivity.this, account);
+        }
+        @JavascriptInterface public void modelRequest(String id, String account, String body) {
+            ModelRequest.send(web, id, account, body);
+        }
+
         @JavascriptInterface public void httpTok(String cb, String method, String url, String body, String token) {
             bg(() -> callback(cb, Store.http(method, url, body, null, token).json()));
         }
