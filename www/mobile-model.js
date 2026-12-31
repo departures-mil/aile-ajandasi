@@ -60,19 +60,28 @@
     box.append(select, login, input, FC.ui.el('label', null, [permission, labels[lang] || labels.en]));
     return box;
   }
-  async function request(messages, visual) {
+  async function request(messages, visual, trace, progress, active = () => true) {
+    function read(reply, model, online) {
+      const data = JSON.parse(reply);
+      if (trace && data.choices[0].finish_reason === "length") throw Error("Incomplete translation");
+      const value = data.choices[0].message.content;
+      if (trace) trace(String(data.model || model), online);
+      return value;
+    }
     if (window.windowsModel && selection()) {
       const selected = selection(visual);
       const send = model => window.windowsModel.request(account(),JSON.stringify({model,messages,temperature:0}));
       let reply;
-      if (onlineAllowed(visual) && selected.id !== 'vscode-local' && (!visual || selected.vision) && native().modelKeyHas(account()) && navigator.onLine && !FC.storage.get('update.localOnly',false)) reply = await send(selected.id);
-      if (!reply) reply = await send('vscode-local');
+      if (onlineAllowed(visual) && selected.id !== 'vscode-local' && (!visual || selected.vision) && native().modelKeyHas(account()) && navigator.onLine && !FC.storage.get('update.localOnly',false)) { if (progress) progress(selected.id, true); reply = await send(selected.id); }
+      const online = !!reply;
+      if (!reply && active()) { if (progress) progress('VS Code yerel', false); reply = await send('vscode-local'); }
       if (!reply) throw Error('OFFLINE');
-      return JSON.parse(reply).choices[0].message.content;
+      return read(reply, online ? selected.id : 'VS Code yerel', online);
     }
     if (!available(visual)) throw new Error('OFFLINE');
     const body = JSON.stringify({model:selection(visual).id, messages, temperature:0});
     const id = String(++sequence);
+    if (progress) progress(JSON.parse(body).model, true);
     const response = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => window.mobileModelResult(id, ''), 25000);
       waiting.set(id, answer => {
@@ -82,7 +91,7 @@
       try { native().modelRequest(id, account(), body); }
       catch (error) { window.mobileModelResult(id, ''); }
     });
-    return JSON.parse(response).choices[0].message.content;
+    return read(response, JSON.parse(body).model, true);
   }
   function agent(app) {
     return {

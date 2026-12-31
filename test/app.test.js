@@ -661,22 +661,30 @@ test('Switching projects with the same family code isolates records, queues and 
   assert.equal(run('S.lan.pairs[0].key'), 'legacy');
 });
 
-test('phone translation uses consented model, then installed translation on failure or offline', async () => {
-  const vm = require('node:vm');
+test('office sections report the answering provider through loss, recovery and offline selection', async () => {
   let fail = false, allowed = true, calls = 0;
-  const env = {window:{}, isDesktop:()=>false, MobileModel:{
-    available:()=>allowed, request:async () => { calls++; if (fail) throw Error(); return '["Hello"]'; }
-  }, FCYZ:{ready:async()=>true, translate:async()=>({text:'Local'})}};
-  env.window.MobileModel = env.MobileModel;
-  env.window.FCYZ = env.FCYZ;
+  const env = {window:{}, MobileModel:{
+    available:()=>allowed, request:async (_, __, trace) => {
+      calls++;
+      if (fail) throw Error();
+      trace('office-test', true);
+      return '["Meeting"]';
+    }
+  }, FCYZ:{ready:async()=>true, translate:async()=>({text:'Meeting', engine:'bellek'})}};
+  Object.assign(env.window, {MobileModel:env.MobileModel, FCYZ:env.FCYZ});
   vm.runInNewContext(R('www/translate.js'), env);
-  assert.equal((await env.translateBatch(['Merhaba'], 'en'))[0], 'Hello');
+  const section = () => env.translateSection('Toplantı', 'en', 0);
+  assert.equal((await section()).source, 'VS Code · office-test · online');
   fail = true;
-  assert.equal((await env.translateBatch(['Merhaba'], 'en'))[0], 'Local');
+  assert.equal((await section()).source, 'Çeviri belleği · offline');
+  fail = false;
+  assert.equal((await section()).text, 'Meeting');
   allowed = false;
-  assert.equal((await env.translateBatch(['Merhaba'], 'en'))[0], 'Local');
-  assert.equal(calls, 2);
+  assert.equal((await section()).source, 'Çeviri belleği · offline');
+  assert.equal(calls, 3);
+  assert.equal(await env.translateSection('Toplantı', 'en', -1), null);
 });
+
 
 
 test('fresh model settings route synthetic text and photos without persisting a choice', async () => {

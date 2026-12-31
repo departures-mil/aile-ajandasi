@@ -541,6 +541,7 @@ function switchFamilyData(projectId, fid) {
   const previous = lanAccount();
   const target = fid ? JSON.stringify([projectId, fid]) : '';
   if (previous === target) return;
+  if (typeof resetTranslationQueue === 'function') resetTranslationQueue();
   const stores = S.familyStores || (S.familyStores = {});
   const empty = { docs: {}, dirty: {}, delQ: [], photoUp: [], photoDel: [], tomb: {},
     lan: {}, lanDel: {}, arsiv: [], lanBackup: [], tx: {}, alx: {}, ntf: { init: false, seen: {} } };
