@@ -677,3 +677,25 @@ test('phone translation uses consented model, then installed translation on fail
   assert.equal((await env.translateBatch(['Merhaba'], 'en'))[0], 'Local');
   assert.equal(calls, 2);
 });
+
+
+test('fresh model settings route synthetic text and photos without persisting a choice', async () => {
+  for (const windows of [true, false]) {
+    const prefs = new Map();
+    const sent = [];
+    const result = JSON.stringify({choices:[{message:{content:'synthetic'}}]});
+    const bridge = {modelKeyHas:()=>true,
+      request:async (_, body)=>{ sent.push(JSON.parse(body).model); return result; },
+      modelRequest:(id, _, body)=>{ sent.push(JSON.parse(body).model); env.window.mobileModelResult(id, result); }};
+    const env = {window:{[windows ? 'windowsModel' : 'Android']:bridge}, localStorage:{getItem:k=>prefs.get(k) ?? null},
+      navigator:{onLine:true}, FC:{storage:{get:()=>false}}, setTimeout, clearTimeout};
+    require('vm').runInNewContext(require('fs').readFileSync(require('path').join(__dirname, '../www/mobile-model.js'),'utf8'), env);
+    const model = env.window.MobileModel;
+    prefs.set('mobileModel.allowOnline.mobileModel.selection','yes');
+    prefs.set('mobileModel.allowOnline.windowsModel.vision','yes');
+    prefs.set('mobileModel.allowOnline.mobileModel.vision','yes');
+    for (const visual of [false,true,false]) await model.request([{role:'user',content:'Synthetic book'}], visual);
+    assert.deepEqual(sent,['DeepSeek-V4.1-Flash-1214-UNCENSORED','Qwen-4-35B-A3B-Abliterated','DeepSeek-V4.1-Flash-1214-UNCENSORED']);
+    assert.equal(prefs.has('mobileModel.selection'),false);
+  }
+});
