@@ -90,3 +90,9 @@ window.Android = {
   toggleFullScreen: () => call('toggleFullScreen')
 };
 
+
+window.windowsModel = {
+  modelKeyHas: account => ipcRenderer.sendSync('model:credential',account),
+  modelKeySave: (account,key) => ipcRenderer.sendSync('model:credential',account,key),
+  request: (account,body) => ipcRenderer.invoke('model:request',account,body)
+};

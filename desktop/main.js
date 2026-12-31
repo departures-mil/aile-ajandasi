@@ -538,3 +538,5 @@ if (!process.env.AJANDAM_SMOKE && !app.requestSingleInstanceLock()) {
   app.on('before-quit', () => { quitting = true; });
   app.on('window-all-closed', () => { /* stay in tray */ });
 }
+
+require('./windows-model');

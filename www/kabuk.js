@@ -144,7 +144,7 @@
 
   /* ---------- çekirdeği başlat ---------- */
   FC.init({
-    app: APP, repo: REPO, version: VER, agent: !DESK && window.MobileModel ? MobileModel.agent(APP) : undefined,
+    app: APP, repo: REPO, version: VER, agent: window.MobileModel ? MobileModel.agent(APP) : undefined,
     setupChannel: DESK && !PORTABLE ? 'win-setup' : undefined,
     announcements: true, whatsnew: false, onboarding: false,
     update: !(LEGACY_DESK || LEGACY_ANDROID)
@@ -329,7 +329,7 @@
     if (!grid) {
       grid = ui.el('div.settings-grid.aj-core');
       var cards = [toolbarCard()];
-      if (!DESK && window.MobileModel) {
+      if (window.MobileModel) {
         var notice = {
           tr:'Bu cihazda ajanda başlıkları, notlar, adresler ve aile adları dahil kayıt metinlerini otomatik çeviri için seçili modele göndermeye izin vermek için model seçip anahtarınızı girin. Asistan uygulama kullanım sayılarını da gönderebilir.',
           en:'Choose a model and enter your key to allow automatic translation of agenda text, including notes, addresses and family names, on this device. The assistant can also send this app’s usage counts.',
