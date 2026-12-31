@@ -711,7 +711,7 @@ test('fresh model settings route synthetic text and photos without persisting a 
 test('Reopen restores the device queue, accepted result and pause in the same family only', () => {
   const disk = new Map();
   const open = (family, tx = {}) => {
-    const env = {S:{me:{id:'d'},tx}, lanAccount:()=>family, queueMicrotask, setTimeout:()=>1, clearTimeout(){},
+    const env = {window:{},S:{me:{id:'d'},tx}, lanAccount:()=>family, queueMicrotask, setTimeout:()=>1, clearTimeout(){},
       localStorage:{getItem:k=>disk.get(k) ?? null, setItem:(k,v)=>disk.set(k,v)}};
     vm.createContext(env);
     vm.runInContext(R('www/translate.js'), env);

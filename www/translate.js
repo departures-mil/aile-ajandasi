@@ -15,8 +15,28 @@ function openTranslationJournal() {
   if (journalKey === key) return;
   resetTranslationQueue();
   journalKey = key;
-  journalRaw = localStorage.getItem(key);
-  const job = journalRaw ? JSON.parse(journalRaw) : {};
+  const device = window.Android;
+  if (device?.translationCheckpoint) {
+    journalRaw = device.translationCheckpoint(key) || null;
+    const legacy = localStorage.getItem(key);
+    if (legacy !== null) {
+      if (!journalRaw) {
+        if (!device.replaceTranslationCheckpoint(key, '', legacy)) throw Error('Çeviri kaydı değişti');
+        journalRaw = legacy;
+      }
+      localStorage.removeItem(key);
+    }
+  } else journalRaw = localStorage.getItem(key);
+  let job;
+  try {
+    job = journalRaw ? JSON.parse(journalRaw) : {};
+    if (!job || !Array.isArray(job.pending || []) || !Array.isArray(job.counts || []))
+      throw Error('Geçersiz çeviri kaydı');
+  } catch {
+    txPaused = true;
+    txStatus('Çeviri kaydı okunamadı');
+    return;
+  }
   journalRevision = job.revision || 0;
   txPaused = !!job.paused;
   accepted = Object.assign(Object.create(null), job.accepted);
@@ -27,10 +47,15 @@ function openTranslationJournal() {
 }
 function writeTranslationJournal() {
   if (!journalKey || !journalDirty) return;
-  if (localStorage.getItem(journalKey) !== journalRaw) throw Error('Çeviri kaydı değişti');
   const raw = JSON.stringify({revision:journalRevision + 1, paused:txPaused,
     pending:[...txPending], accepted, counts:[...txCounts]});
-  localStorage.setItem(journalKey, raw);
+  const device = window.Android;
+  if (device?.replaceTranslationCheckpoint) {
+    if (!device.replaceTranslationCheckpoint(journalKey, journalRaw || '', raw)) throw Error('Çeviri kaydı değişti');
+  } else {
+    if (localStorage.getItem(journalKey) !== journalRaw) throw Error('Çeviri kaydı değişti');
+    localStorage.setItem(journalKey, raw);
+  }
   journalRaw = raw;
   journalRevision++;
   journalDirty = false;
