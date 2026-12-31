@@ -131,6 +131,7 @@ function saveNow(duringSync = false) {
   if (ui.syncing && duringSync !== true) { savePending = true; return; }
   savePending = false;
   if (N.save(JSON.stringify(S)) === false) return false;
+  if (typeof translationCacheSaved === 'function') translationCacheSaved();
   const records = JSON.stringify([S.docs, S.lanDel]);
   if (records !== liveSavedDocs) { liveSavedDocs = records; window.LanCore?.changed?.(); renderSyncDot(); }
   txPrefetchAll();
@@ -3199,6 +3200,7 @@ LanCore.init({
 /* ================= Start ================= */
 
 load();
+openTranslationJournal();
 if (window.Kabuk) S.settings.lang = Kabuk.initialLang(S.settings.lang) || S.settings.lang;
 applyLang();
 if (isDesktop()) document.body.classList.add('desktop');

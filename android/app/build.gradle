@@ -10,8 +10,8 @@ android {
         applicationId "com.ajandam.app"
         minSdk 24
         targetSdk 34
-        versionCode 50921          // tools/surum.js yazar: major*10000 + minor*100 + patch
-        versionName "5.9.21"
+        versionCode 50922          // tools/surum.js yazar: major*10000 + minor*100 + patch
+        versionName "5.9.22"
     }
 
     // İmza: şifreler DEPODA YOK. Sıra: ortam değişkenleri (CI: AJANDAM_KS_FILE / AJANDAM_KS_PASS / AJANDAM_KEY_ALIAS /

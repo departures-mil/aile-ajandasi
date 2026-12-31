@@ -707,3 +707,23 @@ test('fresh model settings route synthetic text and photos without persisting a 
     assert.equal(prefs.has('mobileModel.selection'),false);
   }
 });
+
+test('Reopen restores the device queue, accepted result and pause in the same family only', () => {
+  const disk = new Map();
+  const open = (family, tx = {}) => {
+    const env = {S:{me:{id:'d'},tx}, lanAccount:()=>family, queueMicrotask, setTimeout:()=>1, clearTimeout(){},
+      localStorage:{getItem:k=>disk.get(k) ?? null, setItem:(k,v)=>disk.set(k,v)}};
+    vm.createContext(env);
+    vm.runInContext(R('www/translate.js'), env);
+    env.openTranslationJournal();
+    return code => vm.runInContext(code,env);
+  };
+  const before = open('family1');
+  before("txWant('ar','second'); txWant('tr','third'); accepted['en|first']='done'; txPaused=true; writeTranslationJournal()");
+  const after = open('family1');
+  assert.equal(after('txPaused'),true);
+  assert.equal(after("Array.from(txPending.keys()).join(',')"),'ar|second,tr|third');
+  assert.equal(after("S.tx['en|first']"),'done');
+  assert.equal(open('family1',{'en|first':'my edit'})("S.tx['en|first']"),'my edit');
+  assert.equal(open('family2')('txPending.size'),0);
+});

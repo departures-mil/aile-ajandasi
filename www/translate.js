@@ -7,6 +7,45 @@
  */
 const TX_LANGS = ['tr', 'en', 'ar'];
 const txPending = new Map();
+// This journal belongs to the current device and family, outside the sync document.
+let journalKey, journalRaw, journalRevision = 0, journalDirty = false;
+let accepted = Object.create(null);
+function openTranslationJournal() {
+  const key = 'ajandam.tx.v1.' + JSON.stringify([S.me.id, lanAccount()]);
+  if (journalKey === key) return;
+  resetTranslationQueue();
+  journalKey = key;
+  journalRaw = localStorage.getItem(key);
+  const job = journalRaw ? JSON.parse(journalRaw) : {};
+  journalRevision = job.revision || 0;
+  txPaused = !!job.paused;
+  accepted = Object.assign(Object.create(null), job.accepted);
+  for (const [k,v] of Object.entries(accepted)) if (S.tx[k] === undefined) S.tx[k] = v;
+  for (const [k,row] of job.pending || []) if (S.tx[k] === undefined) txPending.set(k,row);
+  for (const [name,n] of job.counts || []) txCounts.set(name,n);
+  if (txPaused) txStatus('Duraklatıldı');
+}
+function writeTranslationJournal() {
+  if (!journalKey || !journalDirty) return;
+  if (localStorage.getItem(journalKey) !== journalRaw) throw Error('Çeviri kaydı değişti');
+  const raw = JSON.stringify({revision:journalRevision + 1, paused:txPaused,
+    pending:[...txPending], accepted, counts:[...txCounts]});
+  localStorage.setItem(journalKey, raw);
+  journalRaw = raw;
+  journalRevision++;
+  journalDirty = false;
+}
+function markTranslationJournal() {
+  if (journalDirty) return;
+  journalDirty = true;
+  queueMicrotask(() => {
+    try { writeTranslationJournal(); }
+    catch { txPaused = true; txGeneration++; txStatus('Cihazdaki çeviri kaydı yazılamadı'); }
+  });
+}
+function translationCacheSaved() {
+  if (Object.keys(accepted).length) { accepted = Object.create(null); markTranslationJournal(); }
+}
 let txTimer = null;
 let txBusy = false;
 let txGeneration = 0;
@@ -24,6 +63,7 @@ function txStatus(message) {
   toggle.onclick = () => {
     txPaused = !txPaused;
     txGeneration++;
+    journalDirty = true; writeTranslationJournal();
     clearTimeout(txTimer);
     txStatus(txPaused ? 'İptal edildi' : 'Sürüyor');
     if (!txPaused) txSchedule(0);
@@ -50,7 +90,10 @@ function txWant(lang, text) {
   if (!text || typeof text !== 'string' || txSkip(text)) return;
   const k = txKey(lang, text);
   if (S.tx[k] !== undefined || txPending.has(k)) return;
+  openTranslationJournal();
+  if (S.tx[k] !== undefined || txPending.has(k)) return;
   txPending.set(k, { lang, text });
+  markTranslationJournal();
   txSchedule(300);
 }
 
@@ -153,6 +196,8 @@ async function myMemory(text, lang) {
 }
 
 function resetTranslationQueue() {
+  writeTranslationJournal();
+  journalKey = null; journalDirty = false; txPaused = false; accepted = Object.create(null);
   txGeneration++;
   txPending.clear();
   txCounts.clear();
@@ -188,6 +233,7 @@ async function runTx() {
   txBusy = true;
   const generation = txGeneration;
   try {
+    writeTranslationJournal();
     for (const [key, section] of txPending) {
       if (generation !== txGeneration) return;
       txStatus(section.lang + ' · Çevriliyor');
@@ -201,10 +247,12 @@ async function runTx() {
       if (!result) throw Error('unavailable');
       if (S.tx[key] === undefined) {
         S.tx[key] = result.text === section.text ? '' : result.text;
+        accepted[key] = S.tx[key];
         txCounts.set(result.source, (txCounts.get(result.source) || 0) + 1);
         save();
       }
       txPending.delete(key);
+      journalDirty = true; writeTranslationJournal();
       txRetry = txRetryAt = 0;
     }
     txStatus('Tamamlandı');
@@ -214,6 +262,7 @@ async function runTx() {
     if (generation === txGeneration) {
       txGeneration++;
       txPaused = true;
+      markTranslationJournal();
       txStatus('Çeviri tamamlanamadı');
     }
   } finally {

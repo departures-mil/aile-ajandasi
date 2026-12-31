@@ -61,7 +61,11 @@
     return box;
   }
   async function request(messages, visual, trace, progress, active = () => true) {
+    const originalAccount = account(), originalModel = selection(visual)?.id;
     function read(reply, model, online) {
+      if (!active() || (trace && online && (!onlineAllowed(visual) || !navigator.onLine ||
+          FC.storage.get('update.localOnly', false) || originalAccount !== account() ||
+          originalModel !== selection(visual)?.id))) throw Error('OFFLINE');
       const data = JSON.parse(reply);
       if (trace && data.choices[0].finish_reason === "length") throw Error("Incomplete translation");
       const value = data.choices[0].message.content;
