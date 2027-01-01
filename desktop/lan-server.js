@@ -109,6 +109,12 @@ async function handle(req, res) {
       const r = await askRenderer(body);
       return send(res, r && r.ok === false && r.error === 'app' ? 409 : 200, r);
     }
+    if (p === '/lan/translation' && req.method === 'POST') {
+      const reqBody = JSON.parse((await readBody(req)).toString('utf8'));
+      if (!['translationReady','translateRow'].includes(reqBody.op)) return send(res, 400, {ok:false});
+      const result = await askRenderer(JSON.stringify(reqBody));
+      return send(res, result?.ok ? 200 : 403, result);
+    }
     const m = p.match(/^\/lan\/photo\/([A-Za-z0-9_-]{1,80})$/);
     if (m && cfg.photoFile) {
       const access = await askRenderer(JSON.stringify({ app: cfg.appId, op: 'photoAccess', id: m[1] }));

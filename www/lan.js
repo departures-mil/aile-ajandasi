@@ -260,6 +260,26 @@
     if ((p.account || '') !== mine) return { ok: false, error: 'account', account: mine };
     const rights = peerRights(p.dev);
     if (!rights) return { ok: false, error: 'account' };
+    if (p.op === 'translationReady' || p.op === 'translateRow') {
+      const permitted = () => mine && mine === account() && isDesk() && window.windowsModel &&
+        translationAllowed() && peerRights(p.dev) && meta().devices?.some(d => d.id === peerId(p.dev));
+      if (!permitted()) return {ok:false};
+      if (p.op === 'translationReady') return {ok:true, account:mine, dev:A.device()};
+      if (!['tr','ar','en'].includes(p.lang) || typeof p.text !== 'string' ||
+          !p.text.trim() || p.text.length > 12000) return {ok:false};
+      const model = 'qwen3.5-9b';
+      const body = {model, temperature:0, messages:[
+        {role:'system', content:'Translate the supplied string into ' + p.lang + '. Return a JSON array with one translated string.'},
+        {role:'user', content:JSON.stringify([p.text])}
+      ]};
+      const data = JSON.parse(await window.windowsModel.request('', JSON.stringify(body)));
+      const choice = data.choices[0];
+      const rows = JSON.parse(choice.message.content);
+      if (!permitted() || (data.model && data.model !== model) || choice.finish_reason === 'length' ||
+          !Array.isArray(rows) || rows.length !== 1 || typeof rows[0] !== 'string' || !rows[0].trim() ||
+          rows[0].trim() === p.text.trim()) return {ok:false};
+      return {ok:true, text:rows[0], model};
+    }
     if (p.op === 'scope') return { ok: true, account: mine, dev: A.device() };
     if (p.op === 'ack') {
       if (p.revision === version()) rememberPeer(p.dev, p.revision);
@@ -655,7 +675,33 @@
     };
   }
 
-  window.LanCore = { preferLocal, changed, init, open, close, autoTry, merge, canon, parseTarget,
+  const translationAllowed = () => !!account() && localStorage.getItem('lan.translate.' + account()) === 'yes';
+  async function translateRow(text, lang, active, progress) {
+    if (!A || isDesk() || !translationAllowed()) return null;
+    const family = account();
+    const pair = meta().pairs[0];
+    if (!pair || pair.app !== A.app || !pair.key) return null;
+    const host = pair.hosts?.find(h => /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(h) &&
+      h.split('.').length === 4 && h.split('.').every(o => /^(?:0|[1-9]\d{0,2})$/.test(o) && +o <= 255));
+    if (!host || !Number.isInteger(+pair.port) || +pair.port < 1 || +pair.port > 65535) return null;
+    const valid = () => active() && account() === family && translationAllowed() && meta().pairs[0]?.key === pair.key;
+    const post = async (op, fields, timeout) => {
+      if (!valid()) return null;
+      const body = JSON.stringify({app:A.app, account:family, dev:A.device(), op, ...fields});
+      const r = await call('lanHttp','POST',base(host,+pair.port) + '/lan/translation',body,timeout,pair.key);
+      return r.status === 200 && valid() ? JSON.parse(r.body) : null;
+    };
+    const peer = await post('translationReady', {}, 3000);
+    if (!peer?.ok || peer.account !== family || !peerRights(peer.dev) ||
+        !meta().devices?.some(d => d.id === peerId(peer.dev))) return null;
+    progress('qwen3.5-9b', false);
+    const row = await post('translateRow', {text,lang}, 25000);
+    return row?.ok && row.model === 'qwen3.5-9b' && typeof row.text === 'string' &&
+      row.text.trim() && row.text.trim() !== text.trim() ? {text:row.text, source:'VS Code · qwen3.5-9b · offline'} : null;
+  }
+  window.LanCore = { translateRow, translationAllowed, setTranslationAllowed(value) {
+    if (account()) localStorage.setItem('lan.translate.' + account(), value ? 'yes' : 'no');
+  }, preferLocal, changed, init, open, close, autoTry, merge, canon, parseTarget,
     linkError: () => linkError,
     devices: () => A ? (meta().devices || []).map(p => ({ ...p, delivered: p.confirmed === version() })) : [],
     available: () => !!(A && has('lanHttp')), busy: () => running };

@@ -748,3 +748,80 @@ test('Settings restores translation progress after navigation and language chang
   assert.doesNotMatch(R('www/index.html'), /tx-progress/);
   assert.match(R('www/app.js'), /id="tx-progress">[\s\S]*?aria-live="polite"/);
 });
+
+test('Android translation tries online Qwen after failure and skips both online models in offline mode', async () => {
+  let offline = false;
+  const sent = [];
+  const env = {window:{}, navigator:{onLine:true}, setTimeout, clearTimeout,
+    localStorage:{getItem:key => key.includes('allowOnline') ? 'yes' : null},
+    FC:{storage:{get:() => offline}}};
+  env.window.Android = {modelKeyHas:() => true, modelRequest(id, account, body) {
+    const {model} = JSON.parse(body);
+    sent.push(model);
+    const reply = sent.length === 1 ? '' : JSON.stringify({model, choices:[{message:{content:'["Meeting"]'}}]});
+    env.window.mobileModelResult(id, reply);
+  }};
+  vm.runInNewContext(R('www/mobile-model.js'), env);
+  let used;
+  const run = () => env.window.MobileModel.request([{role:'user',content:'Synthetic'}], false, name => { used = name; });
+  assert.equal(await run(), '["Meeting"]');
+  assert.deepEqual(sent, ['DeepSeek-V4.1-Flash-1214-UNCENSORED','Qwen-4-35B-A3B-Abliterated']);
+  assert.equal(used, sent[1]);
+  offline = true;
+  await assert.rejects(run(), /OFFLINE/);
+  assert.equal(sent.length, 2);
+});
+
+test('paired translation requires both device permissions, matching family and remembered peers', async () => {
+  let reply, modelCalls = 0, family = 'family', paired = true;
+  const pair = {app:'aj', key:'synthetic', hosts:['192.168.1.8'], port:42000};
+  function endpoint(desktop) {
+    const prefs = new Map();
+    const env = {window:{}, setTimeout:()=>0, localStorage:{getItem:k=>prefs.get(k), setItem:(k,v)=>prefs.set(k,v)}};
+    vm.runInNewContext(R('www/lan.js'),env);
+    const dev = desktop ? 'pc' : 'phone';
+    env.window.LanCore.init({app:'aj', isDesktop:()=>desktop, account:()=>desktop ? family : 'family',
+      device:()=>({id:dev}), peerRights:()=>true,
+      loadMeta:()=>({pairs:[pair], devices:paired ? [{id:desktop ? 'phone' : 'pc'}] : []}),
+      native:{lanReply:(_,body)=>{reply=JSON.parse(body);}},
+      call:async (_,method,url,body,timeout,key)=>{
+        assert.equal(key,pair.key);
+        await pc.__lanReq('test',body);
+        return {status:reply.ok ? 200 : 403,body:JSON.stringify(reply)};
+      }});
+    return env.window;
+  }
+  const pc = endpoint(true), phone = endpoint(false);
+  pc.windowsModel = {request:async (_,body)=>{
+    assert.equal(JSON.parse(body).model,'qwen3.5-9b');
+    modelCalls++;
+    return JSON.stringify({choices:[{message:{content:'["Meeting"]'}}]});
+  }};
+  const run = () => phone.LanCore.translateRow('Toplantı','en',()=>true,()=>{});
+  assert.equal(await run(),null);
+  phone.LanCore.setTranslationAllowed(true);
+  assert.equal(await run(),null);
+  pc.LanCore.setTranslationAllowed(true);
+  assert.equal((await run()).text,'Meeting');
+  family = 'other';
+  assert.equal(await run(),null);
+  family = 'family'; paired = false;
+  assert.equal(await run(),null);
+  assert.equal(modelCalls,1);
+});
+
+test('normal Android translation falls back to paired Qwen, then the device engine', async () => {
+  let online = true, reachable = true;
+  const calls = [];
+  const env = {window:{Android:{}}, document:{}, MobileModel:{available:()=>online, request:async()=>{calls.push('online'); throw Error();}},
+    FCYZ:{ready:async()=>true,translate:async()=>{calls.push('device');return {engine:'test-device',text:'Meeting'};}}};
+  Object.assign(env.window,{MobileModel:env.MobileModel,FCYZ:env.FCYZ,LanCore:{translateRow:async()=>{
+    calls.push('paired'); return reachable ? {source:'VS Code · qwen3.5-9b · offline',text:'Meeting'} : null;
+  }}});
+  vm.runInNewContext(R('www/translate.js'), env);
+  const run = () => env.translateSection('Toplantı','en',0);
+  assert.match((await run()).source,/qwen3.5-9b/);
+  online=false; reachable=false;
+  assert.equal((await run()).source,'test-device · offline');
+  assert.deepEqual(calls,['online','paired','paired','device']);
+});

@@ -58,6 +58,13 @@
     permission.onchange = () => localStorage.setItem('mobileModel.allowOnline.mobileModel.selection', permission.checked ? 'yes' : 'no');
     const labels = {tr:'Bu işlev için çevrimiçi işlemeye izin ver',en:'Allow online processing for this feature',ar:'السماح بالمعالجة عبر الإنترنت لهذه الميزة'};
     box.append(select, login, input, FC.ui.el('label', null, [permission, labels[lang] || labels.en]));
+    if (!visual && window.LanCore) {
+      const wifi = FC.ui.el('input', {type:'checkbox'});
+      wifi.checked = window.LanCore.translationAllowed();
+      wifi.onchange = () => window.LanCore.setTranslationAllowed(wifi.checked);
+      const label = {tr:'Eşleşmiş Wi-Fi cihazlarıyla yerel Qwen çevirisine izin ver',en:'Allow local Qwen translation with paired Wi-Fi devices',ar:'السماح بالترجمة المحلية عبر Qwen مع الأجهزة المقترنة'};
+      box.append(FC.ui.el('label', null, [wifi, label[lang] || label.en]));
+    }
     return box;
   }
   async function request(messages, visual, trace, progress, active = () => true) {
@@ -82,11 +89,29 @@
       if (!reply) throw Error('OFFLINE');
       return read(reply, online ? selected.id : 'VS Code yerel', online);
     }
-    if (!available(visual)) throw new Error('OFFLINE');
-    const body = JSON.stringify({model:selection(visual).id, messages, temperature:0});
+    const candidates = [originalModel];
+    if (trace && !visual && originalModel !== models[1].id) candidates.push(models[1].id);
+    for (const model of candidates) {
+      if (!active() || !available(visual) || originalAccount !== account() || originalModel !== selection(visual)?.id) break;
+      try {
+        const response = await androidRequest(model, messages, progress);
+        if (trace) {
+          const choice = JSON.parse(response).choices[0];
+          const rows = JSON.parse(choice.message.content);
+          if (choice.finish_reason === 'length' || !Array.isArray(rows) || rows.length !== 1 ||
+              typeof rows[0] !== 'string' || !rows[0].trim() ||
+              JSON.stringify([rows[0].trim()]) === messages[messages.length - 1].content) continue;
+        }
+        return read(response, model, true);
+      } catch { /* Continue with the next permitted translation provider. */ }
+    }
+    throw Error('OFFLINE');
+  }
+  async function androidRequest(model, messages, progress) {
+    const body = JSON.stringify({model, messages, temperature:0});
     const id = String(++sequence);
-    if (progress) progress(JSON.parse(body).model, true);
-    const response = await new Promise((resolve, reject) => {
+    if (progress) progress(model, true);
+    return new Promise((resolve, reject) => {
       const timer = setTimeout(() => window.mobileModelResult(id, ''), 25000);
       waiting.set(id, answer => {
         clearTimeout(timer); waiting.delete(id);
@@ -95,7 +120,6 @@
       try { native().modelRequest(id, account(), body); }
       catch (error) { window.mobileModelResult(id, ''); }
     });
-    return read(response, JSON.parse(body).model, true);
   }
   function agent(app) {
     return {

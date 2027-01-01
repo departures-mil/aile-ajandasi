@@ -262,11 +262,17 @@ async function translateSection(text, lang, generation) {
         return {text:result[0], source};
     } catch (error) { /* Try installed resources for the same section. */ }
   }
+  if (window.Android && window.LanCore?.translateRow && generation === txGeneration) {
+    try {
+      const row = await window.LanCore.translateRow(text, lang, () => generation === txGeneration, progress);
+      if (row) return row;
+    } catch { /* Paired computer unavailable. Continue on device. */ }
+  }
   if (generation !== txGeneration || !window.FCYZ || !await FCYZ.ready('mt')) return null;
   if (generation !== txGeneration) return null;
   progress('Yerel çeviri', false);
   const r = await FCYZ.translate(text, 'auto', lang, {domain:'genel'});
-  if (!r || !r.text || !r.text.trim() || !r.engine) return null;
+  if (!r || !r.text || !r.text.trim() || r.text.trim() === text.trim() || !r.engine) return null;
   return {text:r.text, source:(r.engine === 'bellek' ? 'Çeviri belleği' : r.engine) + ' · offline'};
 }
 
@@ -283,7 +289,7 @@ async function runTx() {
       let result;
       try {
         result = await Promise.race([translateSection(section.text, section.lang, generation),
-          new Promise((_, reject) => { timeout = setTimeout(() => reject(Error('timeout')), 90000); })]);
+          new Promise((_, reject) => { timeout = setTimeout(() => reject(Error('timeout')), 120000); })]);
       } finally { clearTimeout(timeout); }
       if (generation !== txGeneration) return;
       if (!result) throw Error('unavailable');

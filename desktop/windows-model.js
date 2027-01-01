@@ -35,7 +35,8 @@ ipcMain.handle('model:request',async (event,account,body) => {
   try {
     if (!trusted(event)) return '';
     const data = JSON.parse(body);
-    const device = data.model === 'vscode-local';
+    const exact = data.model === 'qwen3.5-9b';
+    const device = exact || data.model === 'vscode-local';
     const headers = {'Content-Type':'application/json'};
     if (device) {
       const list = await fetch('http://127.0.0.1:18234/v1/models',{redirect:'error',signal:AbortSignal.timeout(2500)});
@@ -44,7 +45,7 @@ ipcMain.handle('model:request',async (event,account,body) => {
       const model = visual
         ? entries.find(m => m.architecture?.input_modalities?.includes('image') || /(?:-vl|vision)/i.test(m.id))
         : entries.find(m => m.id === 'qwen3.5-9b') || entries.find(m => !/embed|rerank/i.test(m.id));
-      if (!model) return '';
+      if (!model || (exact && model.id !== data.model)) return '';
       data.model = model.id;
       if (model.id === 'qwen3.5-9b') data.chat_template_kwargs = {enable_thinking:false};
     } else {

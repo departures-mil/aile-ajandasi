@@ -46,6 +46,7 @@ public final class LanSync {
 
     static HttpURLConnection open(String method, String url, int timeoutMs, String key) throws Exception {
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+        con.setInstanceFollowRedirects(false);
         con.setConnectTimeout(Math.max(300, Math.min(timeoutMs, 8000)));
         con.setReadTimeout(Math.max(1000, timeoutMs));
         con.setUseCaches(false);
